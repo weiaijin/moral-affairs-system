@@ -28,7 +28,7 @@
     // ===== 版本与 GitHub 更新检查 =====
     // TODO: 把 repo 替换为你的 GitHub 仓库（owner/name），例如 'yourname/zhengjiao-system'
     // 公开仓库 token 留空即可；私有仓库需填一个有 repo 权限的个人访问令牌
-    var UPDATE_CFG = { repo: 'OWNER/REPO', token: '' };
+    var UPDATE_CFG = { repo: 'weiaijin/moral-affairs-system', token: '' };
     function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
