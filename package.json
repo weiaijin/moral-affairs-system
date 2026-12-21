@@ -1,0 +1,10 @@
+{
+  "name": "moral-affairs-system",
+  "version": "1.0.0",
+  "description": "政教处管理系统 - 独立桌面版",
+  "main": "electron/main.js",
+  "private": true,
+  "scripts": {
+    "dist": "electron-builder --config electron/electron-builder.json"
+  }
+}

@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<!--
+ * ===================================================================
+ * dormitory.html  政教处 - 宿舍管理（列表式）
+ *
+ * 一个页面一张表：每行 = 一名住校生的住宿安排
+ *   楼层 / 房间号 / 床位号 / 学籍号 / 姓名 / 性别 / 年级 / 班级 / 入住日期 / 备注
+ * 支持：安排住宿（先选楼层按性别过滤学生，多选批量安排同一房间、从起始床位自动连号；
+ *       起始床位填已住的床位号则与该学生同床，一床可睡多人）/
+ *       编辑、单条删除 / 序号左侧勾选后批量删除、楼层房间筛选、关键字搜索、
+ *       房间床位总数（容量）设置与空床统计、
+ *       导出Excel、下载模板（预填全部住校生；开启「分排男女」时模板同样男女分段并预填楼层）、
+ *       导入Excel（预览确认后落库）、分排男女（页面列表按性别重排）
+ *
+ * 数据模型（按学期隔离）：
+ *   sj_dorm_stay_v1 住宿名单：
+ *   {id,term,building,roomNo,bedNo,studentId,studentNo,name,gender,
+ *    gradeName,className,checkInDate,remark,createdAt,updatedAt}
+ *   sj_dorm_room_cfg_v1 房间容量（同楼层同房间一条）：
+ *   {id,term,building,roomNo,capacity,updatedAt}
+ * 旧版 sj_dorm_rooms + sj_dorm_beds 的在住数据首次进入时自动迁移。
+ * ===================================================================
+-->
+<html lang="zh-CN" data-theme="light" data-accent="brass" data-font="std" class="sj-shell sj-hiding">
+<head>
+    <meta charset="utf-8">
+    
+<!--sj-theme-preload--><script>(function(){try{
+var K='sj_theme_pref',raw='';
+try{raw=localStorage.getItem('__sj_theme_mirror')||''}catch(e){}
+try{if(!raw)raw=localStorage.getItem(K)||''}catch(e){}
+if(!raw){try{var m=document.cookie.match(new RegExp('(?:^|; )'+K+'=([^;]*)'));if(m)raw=decodeURIComponent(m[1])}catch(e){}}
+var p={};try{p=JSON.parse(raw||'{}')||{}}catch(e){}
+if(p.v!==3)p={};
+var t=p.theme||'ink';
+if(t==='auto'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'ink':'light'}
+if(t==='paper')t='light';
+if(t==='dark')t='ink';
+if(t==='green')t='forest';
+if(t==='orange')t='amber';
+var BG={ink:'#0e1116',graphite:'#121416',navy:'#0b1017',wine:'#120e10',forest:'#0d1211',amber:'#13100c',light:'#f1f4f8'};
+if(!BG[t])t='ink';
+var A={brass:1,copper:1,teal:1,green:1,steel:1,crimson:1,sand:1,slate:1};
+var F={compact:1,std:1,comfort:1,large:1};
+var r=document.documentElement;
+r.setAttribute('data-theme',t);
+r.setAttribute('data-accent',A[p.accent]?p.accent:'brass');
+r.setAttribute('data-font',F[p.font]?p.font:'std');
+r.style.backgroundColor=BG[t];
+try{r.style.setProperty('color-scheme',t==='light'?'light':'dark')}catch(e){}
+}catch(e){}})();</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>宿舍管理 - 榮玲康胶队中小学政教处管理系统</title>
+    <!-- 主题首屏同步：必须在样式之前执行，避免先白后黑 -->
+    <script src="../assets/js/theme-boot.js"></script>
+    <script src="../assets/js/shell-cache.js"></script>
+    <link href="../assets/lib/bootstrap.min.css" rel="stylesheet">
+    <link href="../assets/lib/bootstrap-icons.css" rel="stylesheet">
+    <link href="../assets/css/theme.css?v=20261205d" rel="stylesheet">
+    <link href="../assets/css/ds.css?v=20261204n" rel="stylesheet">
+    <link href="../assets/css/legacy-shell.css" rel="stylesheet">
+<link rel="icon" type="image/png" href="../tupian/xuexiaoLOGO.png">
+    <link href="../assets/css/pages/dormitory.css" rel="stylesheet">
+    <script src="../assets/js/legacy-shell-boot.js"></script>
+</head>
+<body>
+<div id="sjTitleBar"><img class="sj-tb-logo" src="../政教处.ico" alt=""><span class="sj-tb-brand">政教处管理系统</span><button type="button" class="sj-tb-btn" data-act="settings">设置</button><button type="button" class="sj-tb-btn" data-act="about" style="min-width:90px">关于应用</button><span class="sj-tb-spacer"></span><button type="button" class="sj-tb-btn sj-tb-win" data-act="min">—</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="max">□</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="close">✕</button></div>
+<div id="app"></div>
+<script>window.__sjGhostShell&&window.__sjGhostShell()</script>
+
+<!-- 安排/编辑 住宿 弹窗 -->
+<div class="modal fade" id="dm2StayModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="dm2-modal-title">安排住宿</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="dm2-f-id" value="">
+        <!-- ① 先选楼层（男生一楼/女生二楼，同时决定可选学生的性别） -->
+        <div class="mb-3">
+          <label class="form-label">① 楼层 <span class="text-danger">*</span></label>
+          <select class="form-select" id="dm2-f-building">
+            <option value="">— 请选择楼层 —</option>
+            <option value="男生一楼">男生一楼（安排男生）</option>
+            <option value="女生二楼">女生二楼（安排女生）</option>
+          </select>
+          <div class="text-muted small mt-1">选择楼层后，下方只列出对应性别的住校生</div>
+        </div>
+        <!-- ② 房间与床位 -->
+        <div class="row g-2 mb-3">
+          <div class="col-4">
+            <label class="form-label">② 房间号 <span class="text-danger">*</span></label>
+            <input type="text" class="form-control" id="dm2-f-roomno" placeholder="如：101">
+          </div>
+          <div class="col-4">
+            <label class="form-label">起始床位号 <span class="text-danger">*</span></label>
+            <input type="text" class="form-control" id="dm2-f-bedno" placeholder="如：01">
+            <div class="text-muted small mt-1">只填两位序号，完整编号自动生成（如 1号宿舍 → <span id="dm2-bedno-hint">1-01（下铺）</span>）；单号下铺、双号上铺</div>
+          </div>
+          <div class="col-4">
+            <label class="form-label">房间床位总数</label>
+            <input type="number" class="form-control" id="dm2-f-capacity" min="1" max="200" placeholder="如：8">
+          </div>
+        </div>
+        <!-- ③ 多选住校生（左侧勾选方框；已安排住宿的学生不再列出） -->
+        <div class="mb-3">
+          <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-1">
+            <label class="form-label mb-0">③ 住校学生（勾选方框可多选批量安排） <span class="text-danger">*</span></label>
+            <div class="d-flex align-items-center gap-2">
+              <input type="text" class="form-control form-control-sm" id="dm2-f-stuq" placeholder="搜索姓名/班级/学籍号">
+              <button type="button" class="btn btn-outline-secondary btn-sm" id="dm2-stu-all">全选</button>
+              <button type="button" class="btn btn-outline-secondary btn-sm" id="dm2-stu-none">清除</button>
+            </div>
+          </div>
+          <div class="dm2-stu-panel">
+            <div class="dm2-stu-empty" id="dm2-stu-empty">请先在上方选择楼层</div>
+            <div class="dm2-stu-list" id="dm2-f-student-list"></div>
+          </div>
+          <div class="d-flex justify-content-between mt-1">
+            <span class="text-muted small">仅列出本学期「住校」且尚未安排住宿的学生，已安排的不再显示</span>
+            <span class="small fw-bold" id="dm2-stu-sel-info">已选 0 人</span>
+          </div>
+          <div class="small mt-1" id="dm2-bed-plan"></div>
+        </div>
+        <!-- ④ 其他 -->
+        <div class="row g-2">
+          <div class="col-6">
+            <label class="form-label">入住日期 <span class="text-danger">*</span></label>
+            <input type="date" class="form-control" id="dm2-f-date">
+          </div>
+          <div class="col-6">
+            <label class="form-label">备注</label>
+            <input type="text" class="form-control" id="dm2-f-remark" placeholder="选填">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-primary" id="dm2-btn-save">保存安排</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 空床位排查弹窗 -->
+<div class="modal fade" id="dm2FreeBedModal" tabindex="-1">
+  <div class="modal-dialog modal-xl modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">空床位排查</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body">
+        <div class="fb-toolbar">
+          <button type="button" class="fb-chip on" data-f="all">全部房间</button>
+          <button type="button" class="fb-chip" data-f="free">有空床</button>
+          <button type="button" class="fb-chip" data-f="empty">整间空</button>
+          <button type="button" class="fb-chip" data-f="full">已满</button>
+          <select class="form-select form-select-sm" id="dm2-fb-building"><option value="">全部楼层</option></select>
+        </div>
+        <div class="dm2-fb-sum" id="dm2-fb-sum"></div>
+        <div id="dm2-fb-detail"></div>
+      </div>
+      <div class="modal-footer">
+        <span class="text-muted small me-auto">仅统计已设置「房间床位总数」的房间；空床按床位号计算，同床多人只占 1 床</span>
+        <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">关闭</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 导入预览确认弹窗 -->
+<div class="modal fade" id="dm2ImportModal" tabindex="-1" aria-labelledby="dm2-imp-title">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="dm2-imp-title">宿舍住宿导入确认</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body">
+        <div id="dm2-imp-summary"></div>
+        <div id="dm2-imp-err"></div>
+        <div id="dm2-imp-warn"></div>
+        <div id="dm2-imp-detail" class="dm2-scroll-box"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-sm btn-primary" id="dm2-imp-ok">确认导入</button>
+      </div>
+    </div>
+  </div>
+</div>
+<input type="file" id="dm2ImportFile" accept=".xlsx,.xls" hidden>
+
+<!-- 设置舍长弹窗 -->
+<div class="modal fade" id="dm2HeadModal" tabindex="-1" aria-labelledby="dm2-head-title">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="dm2-head-title">设置宿舍舍长</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body">
+        <div class="text-muted mb-2">勾选老师姓名即可设为该宿舍的舍长，同一个宿舍可多选；一位老师只能担任一个宿舍的舍长，已被其他宿舍选走的老师不可再选。</div>
+        <div id="dm2-head-list" class="dm2-scroll-box"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-sm btn-primary" id="dm2-head-save">保存舍长</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 释放床位弹窗（名册已非住校：写异动流水 + 原床位记录置退宿，不删除记录、不改名册） -->
+<div class="modal fade" id="dm2ExitModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">释放床位</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-secondary py-2 mb-2" id="dm2-exit-info">—</div>
+        <p class="text-muted small mb-3">住宿性质以学生名册为准，此处只释放床位、保留历史记录。</p>
+        <div class="row g-2">
+          <div class="col-6">
+            <label class="form-label">退宿日期 <span class="text-danger">*</span></label>
+            <input type="date" class="form-control" id="dm2-exit-date">
+          </div>
+          <div class="col-6">
+            <label class="form-label">退宿原因 <span class="text-danger">*</span></label>
+            <select class="form-select" id="dm2-exit-reason">
+              <option value="名册调整">名册调整</option>
+              <option value="走读">走读</option>
+              <option value="违纪退宿">违纪退宿</option>
+              <option value="转学">转学</option>
+              <option value="退学">退学</option>
+              <option value="其他">其他</option>
+            </select>
+          </div>
+          <div class="col-6">
+            <label class="form-label">经办人</label>
+            <input type="text" class="form-control" id="dm2-exit-operator" placeholder="经手人姓名">
+          </div>
+          <div class="col-6">
+            <label class="form-label">审批人 <span class="text-danger">*</span></label>
+            <input type="text" class="form-control" id="dm2-exit-approver" placeholder="审批人姓名">
+          </div>
+          <div class="col-6">
+            <label class="form-label">审批日期 <span class="text-danger">*</span></label>
+            <input type="date" class="form-control" id="dm2-exit-approveDate">
+          </div>
+          <div class="col-6">
+            <label class="form-label">关联退费金额（元）</label>
+            <input type="number" class="form-control" id="dm2-exit-refund" min="0" step="0.01" placeholder="选填">
+          </div>
+          <div class="col-12">
+            <label class="form-label">备注</label>
+            <input type="text" class="form-control" id="dm2-exit-remark" placeholder="选填">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-danger" id="dm2-exit-ok">确认释放床位</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="../assets/lib/jquery.min.js"></script>
+<script src="../assets/lib/bootstrap.bundle.min.js"></script>
+<script src="../assets/js/common.js?v=20261213c"></script>
+<script src="../assets/js/sj-datepicker.js?v=20261204n"></script>
+<script src="../assets/js/legacy-auth.js"></script>
+<script src="../assets/js/legacy-modals.js"></script>
+<script src="../assets/js/legacy-dropdown.js"></script>
+<script src="../assets/js/legacy-sysmodal.js"></script>
+<script src="../assets/js/office-notice.js"></script>
+<script src="../assets/js/legacy-import.js"></script>
+<script src="../assets/js/layout.js?v=20261213c"></script>
+<script src="../assets/js/data-package.js"></script>
+<script src="../assets/js/quick-import.js"></script>
+<script src="../assets/js/import-hub.js"></script>
+<script src="../assets/js/timetable-grid-import.js"></script>
+<script src="../assets/js/theme-switcher.js?v=20261201"></script>
+<script src="../assets/js/ui.js?v=20261201c"></script>
+<script src="../assets/lib/xlsx.bundle.js"></script>
+<script src="../assets/js/excel-export.js?v=20261204n"></script>
+<script src="../assets/js/pages/dormitory.js"></script>
+<script src="../assets/js/legacy-titlebar.js"></script>
+</body>
+</html>

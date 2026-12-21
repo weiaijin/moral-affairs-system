@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<!--
+ * ===================================================================
+ * week-duty.html  政教处 · 值周安排
+ * ===================================================================
+ * 版式：以「值周信息表」查看模式为主体（A3纸面预览，按 Word 版式等比还原），
+ *       点「✏️ 微调」展开手动编辑（点选名册/编排巡查时间），自动保存。
+ *
+ * 功能：
+ *  1. 自动同步周次：开学日（8/26或2/26）之后第一个周一为第1周起点，
+ *     每周按周一~周日对齐，共20周，默认定位本周（与官方校历一致）
+ *  2. 自动映射教师名册：本学期任课教师（不含不带课的学校领导、离职及
+ *     后勤人员），点选生成值周老师名单
+ *  3. 值周安排：点「⚡ 生成全学期」按设置自动生成第1~20周值周师生，并依据课程编排
+ *     数据（sj_schedule_timetable）排好全部巡查时段：只排该时段没课的老师/学生
+ *     （两人一组时一人有课、由另一人单独执行；只有全组都有课时才在顶部提示）
+ *     需要时点「✏️ 微调」展开手动修改（时段/教师/学生/区域/备注），改动自动保存
+ *  4. 导出 Word：docx.js 生成 A3 公文，文件头图片（wenjiantou.png）
+ *     在系统预览与导出的 Word 中同步显示
+ *
+ * 数据模型（按学期+周次隔离）：localStorage「sj_week_duty_v1」
+ *   [{ id, term, week, teachers:[姓名...], students:'学生会名单',
+ *      slots:[{day,period,teacher,student,area,note}], updatedAt }]
+ * ===================================================================
+-->
+<html lang="zh-CN" data-theme="light" data-accent="brass" data-font="std" class="sj-shell sj-hiding">
+<head>
+    <meta charset="utf-8">
+    
+<!--sj-theme-preload--><script>(function(){try{
+var K='sj_theme_pref',raw='';
+try{raw=localStorage.getItem('__sj_theme_mirror')||''}catch(e){}
+try{if(!raw)raw=localStorage.getItem(K)||''}catch(e){}
+if(!raw){try{var m=document.cookie.match(new RegExp('(?:^|; )'+K+'=([^;]*)'));if(m)raw=decodeURIComponent(m[1])}catch(e){}}
+var p={};try{p=JSON.parse(raw||'{}')||{}}catch(e){}
+if(p.v!==3)p={};
+var t=p.theme||'ink';
+if(t==='auto'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'ink':'light'}
+if(t==='paper')t='light';
+if(t==='dark')t='ink';
+if(t==='green')t='forest';
+if(t==='orange')t='amber';
+var BG={ink:'#0e1116',graphite:'#121416',navy:'#0b1017',wine:'#120e10',forest:'#0d1211',amber:'#13100c',light:'#f1f4f8'};
+if(!BG[t])t='ink';
+var A={brass:1,copper:1,teal:1,green:1,steel:1,crimson:1,sand:1,slate:1};
+var F={compact:1,std:1,comfort:1,large:1};
+var r=document.documentElement;
+r.setAttribute('data-theme',t);
+r.setAttribute('data-accent',A[p.accent]?p.accent:'brass');
+r.setAttribute('data-font',F[p.font]?p.font:'std');
+r.style.backgroundColor=BG[t];
+try{r.style.setProperty('color-scheme',t==='light'?'light':'dark')}catch(e){}
+}catch(e){}})();</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>值周安排 - 榮玲康胶队中小学政教处管理系统</title>
+    <!-- 主题首屏同步：必须在样式之前执行，避免先白后黑 -->
+    <script src="../assets/js/theme-boot.js"></script>
+    <script src="../assets/js/shell-cache.js"></script>
+    <link href="../assets/lib/bootstrap.min.css" rel="stylesheet">
+    <link href="../assets/lib/bootstrap-icons.css" rel="stylesheet">
+    <link href="../assets/css/theme.css?v=20261205d" rel="stylesheet">
+    <link href="../assets/css/ds.css?v=20261204n" rel="stylesheet">
+    <link href="../assets/css/legacy-shell.css" rel="stylesheet">
+<link rel="icon" type="image/png" href="../tupian/xuexiaoLOGO.png">
+    <link href="../assets/css/pages/week-duty.css" rel="stylesheet">
+    <script src="../assets/js/legacy-shell-boot.js"></script>
+</head>
+<body>
+<div id="sjTitleBar"><img class="sj-tb-logo" src="../政教处.ico" alt=""><span class="sj-tb-brand">政教处管理系统</span><button type="button" class="sj-tb-btn" data-act="settings">设置</button><button type="button" class="sj-tb-btn" data-act="about" style="min-width:90px">关于应用</button><span class="sj-tb-spacer"></span><button type="button" class="sj-tb-btn sj-tb-win" data-act="min">—</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="max">□</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="close">✕</button></div>
+<div id="app"></div>
+<script>window.__sjGhostShell&&window.__sjGhostShell()</script>
+
+<script src="../assets/lib/jquery.min.js"></script>
+<script src="../assets/lib/bootstrap.bundle.min.js"></script>
+<script src="../assets/js/common.js?v=20261213c"></script>
+<script src="../assets/js/sj-datepicker.js?v=20261204n"></script>
+<script src="../assets/js/legacy-auth.js"></script>
+<script src="../assets/js/legacy-modals.js"></script>
+<script src="../assets/js/legacy-dropdown.js"></script>
+<script src="../assets/js/legacy-sysmodal.js"></script>
+<script src="../assets/js/office-notice.js"></script>
+<script src="../assets/js/legacy-import.js"></script>
+<script src="../assets/js/layout.js?v=20261213c"></script>
+<script src="../assets/js/data-package.js"></script>
+<script src="../assets/js/quick-import.js"></script>
+<script src="../assets/js/import-hub.js"></script>
+<script src="../assets/js/timetable-grid-import.js"></script>
+<script src="../assets/js/theme-switcher.js?v=20261201"></script>
+<script src="../assets/js/ui.js?v=20261201c"></script>
+<script src="../assets/lib/xlsx.bundle.js"></script>
+<script src="../assets/js/excel-export.js?v=20261204n"></script>
+<!-- 学校文件头图片（wenjiantou.png base64 内嵌，页面预览与导出 Word 共用） -->
+<script src="../assets/js/letterhead.js"></script>
+<!-- docx.js（系统内直接生成并下载 Word 文档） -->
+<script async src="../assets/lib/jszip.min.js"></script>
+<script src="../assets/lib/docx.index.umd.js"></script>
+<script async src="../assets/js/doc-assets.js"></script>
+
+<script src="../assets/js/pages/week-duty.js"></script>
+<script src="../assets/js/legacy-titlebar.js"></script>
+</body>
+</html>
+
+
+

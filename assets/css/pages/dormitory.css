@@ -1,0 +1,126 @@
+
+        .dm2-summary-bar{margin-bottom:10px}
+        .dm2-release-tip{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px;padding:8px 12px;border:1px solid color-mix(in srgb,var(--ds-warn) 35%,transparent);border-radius:var(--ds-r-1);background:color-mix(in srgb,var(--ds-warn) 9%,transparent);color:var(--ds-text-2);font-size:var(--ds-fs-sm)}
+        .dm2-release-tip .btn{flex:0 0 auto}
+        /* 宿舍页三块页签：住宿安排 / 异动记录 / 周末留校，一次只显示一块 */
+        .dm2-tabs{display:flex;gap:8px;flex:0 0 auto;margin-bottom:12px}
+        .dm2-view{display:none;flex:1 1 auto;min-height:0;flex-direction:column}
+        .dm2-view.is-open{display:flex}
+        .dm2-view > .panel{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+        .dm2-view > .panel > .table-card{flex:1 1 auto;min-height:0;overflow:auto}
+        /* 周末留校：多选 / 序号 / 筛选列宽，避免无谓横向滚动 */
+        #dm2-view-weekend .ws-col-chk{width:32px;text-align:center}
+        #dm2-view-weekend .ws-col-num{width:48px;text-align:center;color:var(--ds-text-2)}
+        #dm2-view-weekend .ws-note{min-width:120px}
+        #dm2-view-weekend .ws-reason{min-width:112px}
+        #dm2-view-weekend .ws-row-leave td{background:color-mix(in srgb,var(--ds-danger) 8%,transparent)}
+        .ws-on-stay{--btn-bg:var(--ds-ok,#22c55e);--btn-fg:#fff;--btn-bd:var(--ds-ok,#22c55e)}
+        #ws-sel-count{font-size:var(--ds-fs-xs);color:var(--ds-text-2);white-space:nowrap}
+        #ws-filter-scope option.ws-scope-head{font-weight:600;color:#cbd5e1}
+        /* 周末留校工具条：单行不折、超宽内部横滚；左/中/右三组，操作组靠右（仅周末作用域） */
+        #dm2-view-weekend .panel-toolbar{flex-wrap:nowrap;overflow-x:auto;gap:18px;white-space:nowrap}
+        #dm2-view-weekend .panel-toolbar > .search-box{flex:0 0 auto;flex-wrap:nowrap;gap:8px;white-space:nowrap}
+        #dm2-view-weekend .panel-toolbar > .btn-group-action{flex:0 0 auto;flex-wrap:nowrap;margin-left:auto;justify-content:flex-end}
+        #dm2-view-weekend .panel-toolbar .form-control,
+        #dm2-view-weekend .panel-toolbar .form-select,
+        #dm2-view-weekend .panel-toolbar .btn{height:30px;white-space:nowrap;flex:0 0 auto}
+        #ws-week{width:64px;min-width:64px;max-width:64px;text-align:center}
+        #ws-filter-scope{width:180px;min-width:180px;max-width:180px}
+        #ws-search{width:220px;min-width:220px;max-width:220px}
+        #ws-range{font-size:12px;color:var(--ds-text-2);white-space:nowrap}
+        /* 住宿安排 / 异动记录工具条：跟随全局自适应换行，不做内部横滚，更多浮层不被裁剪 */
+        #dm2-view-stay .panel-toolbar,
+        #dm2-view-move .panel-toolbar{flex-wrap:wrap;overflow:visible;white-space:normal;align-items:center}
+        #dm2-view-stay .panel-toolbar > .search-box,
+        #dm2-view-move .panel-toolbar > .search-box{flex-wrap:wrap}
+        #dm2-view-stay .panel-toolbar > .btn-group-action,
+        #dm2-view-move .panel-toolbar > .btn-group-action{flex-wrap:wrap;overflow:visible}
+        #dm2-filter-building,#dm2-filter-room{flex:0 0 120px !important;width:120px !important;min-width:120px !important;max-width:120px !important}
+        #dm2-search{flex:0 0 220px !important;width:220px !important;min-width:220px !important;max-width:220px !important}
+        #dm2-export-mode{flex:0 0 150px !important;width:150px !important;min-width:150px !important;max-width:150px !important}
+        #dm2-view-stay .panel-toolbar,#dm2-view-move .panel-toolbar{overflow-x:visible !important}
+        #dm2-view-stay .btn-group-action .btn{flex:0 0 auto;flex-shrink:0}
+        .dm2-stat-row{display:flex;flex-wrap:wrap;gap:8px 24px;overflow-x:auto}
+        /* 标题行内联台账：标题 + 关键数字一行显示，数字矮一档，避免占掉一层高度 */
+        .dm2-head-stats{display:flex;align-items:baseline;gap:16px;flex:0 0 auto;white-space:nowrap;overflow:hidden;margin-left:8px}
+        /* 统计紧跟标题左侧：标题块不撑满、整行左对齐（space-between 会把统计甩到最右） */
+        .page-header{justify-content:flex-start}
+        .page-header > .page-head-text{flex:0 1 auto}
+        .dm2-head-stats .dm2-stat{gap:5px}
+        .dm2-head-stats .dm2-stat .lbl{font-size:var(--ds-fs-xs)}
+        .dm2-head-stats .dm2-stat .val{font-size:var(--ds-fs-md);font-weight:700;font-variant-numeric:tabular-nums}
+        .dm2-stat{display:flex;align-items:baseline;gap:6px;flex:none;min-width:0}
+        .dm2-stat .lbl{color:var(--ds-text-3);font-size:var(--ds-fs-xs);white-space:nowrap}
+        .dm2-stat .val{font-size:var(--ds-fs-lg);font-weight:700}
+        .v-blue{color:var(--ds-info)}.v-green{color:var(--ds-ok)}.v-orange{color:var(--ds-warn)}.v-gray{color:var(--ds-text-3)}
+        .v-info{color:var(--ds-info)}.v-warn{color:var(--ds-warn)}.v-danger{color:var(--ds-danger)}
+        .dm2-badge{display:inline-block;padding:1px 9px;border-radius:10px;font-size:var(--ds-fs-xs);font-weight:600;white-space:nowrap}
+        .dm2-badge-m{color:var(--ds-info);border:1px solid var(--ds-line-2);background:color-mix(in srgb,var(--ds-info) 14%,transparent)}
+        .dm2-badge-f{color:var(--ds-danger);border:1px solid var(--ds-line-2);background:color-mix(in srgb,var(--ds-danger) 14%,transparent)}
+        .bed-shared{color:var(--ds-warn);background:color-mix(in srgb,var(--ds-warn) 14%,transparent);border-radius:var(--ds-r-1);padding:0 4px}
+        .col-occ{display:block;font-size:var(--ds-fs-xs);color:var(--ds-text-3);margin-top:1px;line-height:1.3;white-space:nowrap}
+        .col-occ-full{color:var(--ds-danger);font-weight:600}
+        .student-name-cell{color:var(--ds-info);cursor:pointer;text-decoration:underline}
+        .col-room{font-weight:700;white-space:nowrap}.col-bed{font-weight:700;white-space:nowrap}
+        .col-remark{text-align:left;font-size:var(--ds-fs-xs);color:var(--ds-text-2);max-width:180px}
+        .row-missing td{color:var(--ds-text-3)}
+        .bed-pos-down{color:var(--ds-info)}.bed-pos-up{color:var(--ds-warn)}
+        .dm2-bd-cnt{display:inline-block;min-width:16px;padding:0 4px;border-radius:9px;background:var(--ds-bg-elev-3);color:var(--ds-danger);font-size:var(--ds-fs-xs);font-weight:700;line-height:16px}
+        .dm2-bd-cnt:empty{display:none}
+        .dm2-empty-row td{padding:34px;color:var(--ds-text-3);font-size:var(--ds-fs-sm)}
+        .dm2-act-btns{white-space:nowrap}
+        #dm2-f-roomno[readonly]{background:var(--ds-bg-sunken);color:var(--ds-text-3)}
+        .dm2-stu-panel{border:1px solid var(--ds-line);border-radius:var(--ds-r-2);min-height:110px;max-height:240px;overflow-y:auto;background:var(--ds-bg-elev-1)}
+        .dm2-stu-empty{padding:32px 12px;text-align:center;color:var(--ds-text-3);font-size:var(--ds-fs-sm)}
+        .dm2-stu-list{display:flex;flex-direction:column}
+        .dm2-stu-item{display:flex;align-items:center;gap:9px;padding:7px 12px;border-bottom:1px solid var(--ds-line);cursor:pointer;font-size:var(--ds-fs-sm);min-width:0}
+        .dm2-stu-item:last-child{border-bottom:0}.dm2-stu-item:hover{background:var(--ds-bg-hover)}
+        .dm2-stu-item .si-g{font-size:var(--ds-fs-xs);font-weight:700;flex-shrink:0;width:16px}
+        .si-g-f{color:var(--ds-danger)}.si-g-m{color:var(--ds-info)}
+        .dm2-stu-item .si-name{font-weight:600;white-space:nowrap;flex-shrink:0}
+        .si-sub{color:var(--ds-text-3);font-size:var(--ds-fs-xs);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .si-no{color:var(--ds-text-3);font-size:var(--ds-fs-xs);margin-left:auto;white-space:nowrap}
+        .dm2-fb-sum{display:flex;flex-wrap:wrap;gap:6px 22px;margin-bottom:10px;font-size:var(--ds-fs-sm);color:var(--ds-text-2)}
+        .dm2-fb-sum b{font-size:var(--ds-fs-md)}
+        .dm2-fb-table{width:100%;border-collapse:collapse;font-size:var(--ds-fs-sm)}
+        .dm2-fb-table th,.dm2-fb-table td{border:1px solid var(--ds-line);padding:6px 8px;text-align:center}
+        .dm2-fb-table thead th{background:var(--ds-bg-elev-2);color:var(--ds-text-2);font-weight:600;white-space:nowrap;position:sticky;top:0;z-index:1}
+        .fb-beds{text-align:left;color:var(--ds-ok);font-weight:600;line-height:1.6}
+        .fb-none{text-align:left;color:var(--ds-text-3)}.fb-full{color:var(--ds-danger);font-weight:600}.fb-cap-none{color:var(--ds-text-3)}
+        .dm2-fb-empty{padding:36px;text-align:center;color:var(--ds-text-3);font-size:var(--ds-fs-sm)}
+        .fb-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+        .fb-chip{border:1px solid var(--ds-line);background:var(--ds-bg-elev-2);color:var(--ds-text-2);border-radius:999px;padding:3px 12px;font-size:var(--ds-fs-sm);cursor:pointer;line-height:1.6}
+        .fb-chip.on{background:var(--ds-primary);border-color:var(--ds-primary);color:#fff;font-weight:600}
+        .fb-toolbar select{max-width:150px}
+        .dm2-fb-table tr.fb-room-empty td{background:color-mix(in srgb, var(--ds-ok) 9%, transparent)}
+        .fb-free-cell{color:var(--ds-ok);font-weight:700}
+        .fb-go{white-space:nowrap}
+        /* 空床位排查：固定高度，只让表格内部滚动，切换筛选时窗口不跳动 */
+        #dm2FreeBedModal .modal-dialog{height:80vh;max-height:80vh;margin-top:10vh}
+        #dm2FreeBedModal .modal-content{height:100%;max-height:100%;overflow:hidden}
+        #dm2FreeBedModal .modal-body{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding-bottom:8px}
+        #dm2FreeBedModal .fb-toolbar,
+        #dm2FreeBedModal .dm2-fb-sum{flex:0 0 auto}
+        #dm2FreeBedModal #dm2-fb-detail{flex:1 1 auto;min-height:0;overflow:auto;border:1px solid var(--ds-line);border-radius:var(--ds-r-1)}
+        #dm2FreeBedModal .dm2-fb-table thead th{top:0}
+        #dm2FreeBedModal .dm2-fb-table{margin-bottom:0}
+        #dm2FreeBedModal .dm2-fb-empty{padding-top:60px}
+        #dm2FreeBedModal .modal-dialog{width:min(1180px,95vw);max-width:95vw}
+        #dm2FreeBedModal .dm2-fb-table{table-layout:fixed}
+        #dm2FreeBedModal .dm2-fb-table th,
+        #dm2FreeBedModal .dm2-fb-table td{padding:7px 6px}
+        #dm2FreeBedModal .dm2-fb-table td:nth-child(1),
+        #dm2FreeBedModal .dm2-fb-table td:nth-child(2),
+        #dm2FreeBedModal .dm2-fb-table th:nth-child(1),
+        #dm2FreeBedModal .dm2-fb-table th:nth-child(2){white-space:nowrap}
+        #dm2FreeBedModal .dm2-fb-table td:nth-child(n+3):nth-child(-n+6){white-space:nowrap;font-variant-numeric:tabular-nums}
+        #dm2FreeBedModal .dm2-fb-table td:last-child{white-space:nowrap}
+        #dm2FreeBedModal .fb-beds{line-height:1.9}
+        #dm2FreeBedModal .fb-bed-one{display:inline-block;white-space:nowrap;margin-right:10px}
+        .dm2-scroll-box{max-height:340px;overflow:auto;border:1px solid var(--ds-line);border-radius:var(--ds-r-1)}
+        .dm2-head-box{display:flex;flex-wrap:wrap;gap:6px 14px}
+        .dm2-head-label{display:inline-flex;align-items:center;gap:4px;font-weight:400;cursor:pointer;white-space:nowrap}
+        .dm2-lock{color:var(--ds-text-3);font-size:var(--ds-fs-xs)}
+        .dm2-alert-err{background:color-mix(in srgb,var(--ds-danger) 12%,transparent);border-left:3px solid var(--ds-danger);padding:6px 10px;border-radius:var(--ds-r-1);color:var(--ds-danger);max-height:130px;overflow:auto}
+        .dm2-alert-warn{background:color-mix(in srgb,var(--ds-warn) 12%,transparent);border-left:3px solid var(--ds-warn);padding:6px 10px;border-radius:var(--ds-r-1);color:var(--ds-warn);max-height:130px;overflow:auto}
+    

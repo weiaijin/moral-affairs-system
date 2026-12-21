@@ -1,0 +1,671 @@
+
+        /* ===== 工作区令牌化（白纸预览 / 打印样式见下方保留段） ===== */
+        .moral-summary{display:flex;align-items:center;gap:18px;flex-wrap:nowrap;margin:0;font-size:12.5px;color:var(--ds-text-2)}
+        .moral-summary .ms-chip{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;height:22px;padding:0}
+        .moral-summary .ms-chip b{color:var(--ds-text);font-weight:600;}
+        .moral-summary .ms-hint{color:var(--ds-text-3);font-size:11.5px;}
+        .moral-summary .ms-chip-warn b{color:var(--ds-warn);}
+        .moral-table{border-collapse:separate;border-spacing:0;width:100%;min-width:1180px;font-size:13px;table-layout:fixed}
+        .moral-table col:nth-child(1){width:36px}.moral-table col:nth-child(2){width:46px}
+        .moral-table col:nth-child(3){width:122px}.moral-table col:nth-child(4){width:88px}
+        .moral-table col:nth-child(5){width:64px}.moral-table col:nth-child(6){width:60px}
+        .moral-table col:nth-child(7){width:66px}.moral-table col:nth-child(9){width:54px}
+        .moral-table col:nth-child(10){width:54px}.moral-table col:nth-child(11){width:64px}
+        .moral-table col:nth-child(12){width:150px}
+        .moral-table col:nth-child(13){width:84px}
+        /* 登记列 */
+        .moral-table input[type=checkbox]{cursor:pointer}
+        .moral-table th,.moral-table td{border-right:1px solid var(--ds-line);border-bottom:1px solid var(--ds-line);padding:6px 8px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        /* 长文本列允许换行显示，不再被省略号吃掉 */
+        .moral-table td.detail-cell,.moral-table td.src-cell{white-space:normal;word-break:break-word;line-height:1.45}
+        .moral-table tbody tr td:first-child,.moral-table thead tr th:first-child{border-left:1px solid var(--ds-line)}
+        .moral-table thead tr:first-child td,.moral-table thead tr:first-child th{border-top:1px solid var(--ds-line)}
+        .moral-table thead th{background:var(--ds-bg-elev-2);color:var(--ds-text);font-weight:600}
+        /* 列头吸顶：公示表很长，滚动查看时列名要一直可见（大标题行仍随内容滚走） */
+        .moral-table thead tr:nth-child(2) > th{position:sticky;top:0;z-index:3;background:var(--ds-bg-elev-2)}
+        .moral-table tbody tr:hover{background:var(--ds-bg-hover)}
+        .moral-title-row td{font-size:18px;font-weight:bold;text-align:center;padding:12px;background:var(--ds-bg-elev-1)}
+        /* 登记列：整格即按钮，鼠标落在方格任意位置都能点 */
+        .moral-table td.reg-cell{padding:0}
+        .moral-table td.reg-cell .dh-row-register{display:flex;align-items:center;justify-content:center;
+            width:100%;height:100%;min-height:32px;margin:0;
+            border:0;border-radius:0;background:transparent;color:var(--ds-danger);font-size:12.5px;font-weight:600;
+            line-height:1.2;cursor:pointer}
+        .moral-table td.reg-cell .dh-row-register:hover{background:color-mix(in srgb,var(--ds-danger) 12%,transparent)}
+        #tableCard{border-radius:var(--ds-r-3)}
+        .student-name-cell{color:var(--ds-accent);cursor:pointer;text-decoration:none}
+        .student-name-cell:hover{color:var(--ds-danger);font-weight:600}
+        .tdh-name-cell{color:var(--ds-accent);cursor:pointer;text-decoration:none}
+        .tdh-name-cell:hover{color:var(--ds-danger);font-weight:600}
+.moral-table tbody tr.is-dropout{background:color-mix(in srgb,var(--ds-text-3) 6%,transparent)}
+.moral-table tbody tr.is-dropout .student-name-cell{color:var(--ds-text-3)}
+.moral-table tbody tr.is-dropout td:nth-child(2){box-shadow:inset 3px 0 0 color-mix(in srgb,var(--ds-text-3) 55%,transparent)}
+        .total-col{font-weight:bold;background:color-mix(in srgb,var(--ds-warn) 14%,transparent)}
+        /* 教职工表：分数列与学生表一致（居中、总分加粗带底色） */
+        .data-table td.tdh-num,.data-table td.v-danger,.data-table td.v-ok,.data-table td.total-col{text-align:center}
+        /* 教职工表整表对齐学生表：竖线、内边距一致；总分用不透明底色，避免与斑马纹叠加显得一块一块 */
+        #moral-teacher-view .data-table th,
+        #moral-teacher-view .data-table td{border-right:1px solid var(--ds-line);padding:6px 8px}
+        #moral-teacher-view .data-table td.total-col{font-weight:700;text-align:center;background:color-mix(in srgb,var(--ds-warn) 16%,var(--ds-bg-elev-1))}
+        .v-danger{color:var(--ds-danger)}
+        .v-ok{color:var(--ds-ok)}
+        .data-table td.v-danger{color:var(--ds-danger)}
+        .data-table td.v-ok{color:var(--ds-ok)}
+        .data-table td.detail-cell{white-space:normal;word-break:break-word;line-height:1.45}
+        .data-table td.src-cell{white-space:normal;word-break:break-word;line-height:1.45;font-size:12px;color:var(--ds-text-3)}
+        .edit-drawer{position:fixed;top:0;right:-1440px;width:1400px;max-width:98vw;height:100vh;background:var(--ds-bg-elev-1);box-shadow:-4px 0 20px rgba(0,0,0,.15);z-index:1080;transition:right .3s ease;display:flex;flex-direction:column}
+        .edit-drawer.open{right:0}
+        .drawer-mask{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:1070;display:none}
+        .dh-mask{z-index:1090}
+        .drawer-mask.show{display:block}
+        .drawer-header{padding:16px 20px;background:var(--ds-accent);color:var(--ds-text-inv);display:flex;justify-content:space-between;align-items:center;flex-shrink:0}
+        .drawer-header h5{margin:0;font-size:16px}
+        .drawer-body{flex:1;overflow-y:auto;padding:16px 20px}
+        .drawer-footer{padding:12px 20px;border-top:1px solid var(--ds-line);display:flex;justify-content:space-between;align-items:center;background:var(--ds-bg-elev-2);flex-shrink:0}
+        .drawer-total-box{font-size:16px;font-weight:600}
+        .drawer-total-box .total-num{color:var(--ds-danger);font-size:20px;margin:0 8px}
+        .rule-section{border:1px solid var(--ds-line);border-radius:var(--ds-r-2);margin-bottom:12px;overflow:hidden}
+        .rule-section-header{padding:8px 12px;background:var(--ds-bg-elev-2);font-weight:600;cursor:pointer;font-size:14px;display:flex;justify-content:space-between;align-items:center}
+        .rule-section-header:hover{background:var(--ds-bg-hover)}
+        .rule-section-body{padding:6px 12px}
+        .rule-item{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 6px;font-size:13px;cursor:default;border-radius:var(--ds-r-1)}
+        .rule-item:hover{background:var(--ds-bg-hover)}
+        .rule-item input[type=checkbox]{flex-shrink:0;cursor:pointer}
+        .rule-item .rule-text{flex:1;text-align:left}
+        .rule-item .rule-score{min-width:40px;font-weight:600;color:var(--ds-danger);text-align:right}
+        .rule-item.add .rule-score{color:var(--ds-ok)}
+        .rule-item.selected{background:color-mix(in srgb,var(--ds-warn) 18%,transparent)}
+        .rule-grid{display:grid;grid-template-columns:repeat(2,1fr);column-gap:8px}
+        .rule-grid.cols-3{grid-template-columns:repeat(3,1fr)}
+        .rule-grid .rule-item{gap:4px;padding:3px 4px}
+        .rule-grid .rule-item .rule-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .rule-grid .rule-item.rule-wide{grid-column:1/-1;background:var(--ds-bg-elev-1)}
+        .rule-grid .rule-item.rule-wide:hover{background:var(--ds-bg-hover)}
+        .rule-grid .rule-item.rule-wide.selected{background:color-mix(in srgb,var(--ds-warn) 18%,transparent)}
+        .rule-grid .rule-item .rule-score{min-width:22px}
+        .deduct-section{border-left:4px solid var(--ds-danger)}
+        .add-section{border-left:4px solid var(--ds-ok)}
+        .section-icon{font-size:12px;transition:transform .2s}
+        .section-icon.collapsed{transform:rotate(-90deg)}
+        .dh-drawer{position:fixed;top:0;right:-900px;width:880px;max-width:96vw;height:100vh;background:var(--ds-bg-elev-1);box-shadow:-8px 0 30px rgba(0,0,0,.2);z-index:1095;display:none;flex-direction:column;overflow:hidden}
+        .dh-header{padding:14px 20px;background:var(--ds-bg-elev-2);color:var(--ds-text);border-bottom:1px solid var(--ds-line);display:flex;justify-content:space-between;align-items:center;flex-shrink:0}
+        .dh-header h5{color:var(--ds-text) !important;}
+        .dh-header .btn-outline-secondary{color:var(--ds-text);border-color:var(--ds-line-2);}
+        .dh-header .btn-outline-secondary:hover{background:var(--ds-bg-hover);color:var(--ds-text);}
+        .dh-header h5{margin:0;font-size:16px}
+        .dh-header-actions{display:flex;gap:8px;align-items:center;margin-left:auto;margin-right:12px;flex-wrap:nowrap}
+        .dh-header-actions .btn{white-space:nowrap;font-size:12px;padding:3px 10px}
+        .dh-body{flex:1;overflow-y:auto;padding:16px 20px;background:var(--ds-bg-elev-1)}
+        .doc-mask{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1090;display:none}
+        .doc-drawer{position:fixed;top:0;right:-900px;width:760px;max-width:96vw;height:100vh;background:var(--ds-bg-elev-1);box-shadow:-8px 0 30px rgba(0,0,0,.2);z-index:1095;display:none;flex-direction:column;overflow:hidden}
+        .doc-header{padding:16px 24px;background:var(--ds-accent);color:var(--ds-text-inv);display:flex;justify-content:space-between;align-items:center;flex-shrink:0}
+        .doc-head{display:flex;align-items:center;gap:10px}
+        .doc-icon{font-size:22px}
+        .doc-header h5{margin:0;font-size:17px;font-weight:600;letter-spacing:1px}
+        .doc-actions{display:flex;align-items:center;gap:14px}
+        .doc-export-word{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.6);color:#fff;border-radius:var(--ds-r-1);padding:3px 12px;font-size:13px;cursor:pointer;line-height:1.7}
+        .doc-body{flex:1;overflow-y:auto;padding:28px 36px}
+        .total-deduct{color:var(--ds-danger);font-weight:bold}
+        .total-add{color:var(--ds-ok);font-weight:bold}
+        .toolbar-label{font-size:13px;color:var(--ds-text-3);font-weight:700}
+        .rule-h6{margin:0 0 8px 0;padding-bottom:4px;font-size:13px;font-weight:700;border-bottom:2px solid}
+        .rule-h6-danger{color:var(--ds-danger);border-color:var(--ds-danger)}
+        .rule-h6-ok{color:var(--ds-ok);border-color:var(--ds-ok)}
+        .stat-card-sub{font-size:12px;opacity:.9}
+        .dh-list-title{font-weight:600;font-size:13px;color:var(--ds-text-2);margin-bottom:10px}
+        .dh-drawer.is-split{width:auto;max-width:none;top:0;height:100vh;max-height:100vh;left:var(--ds-sidebar-w,232px);right:0;transform:none;border-radius:0}
+    /* 违纪处置登记：单栏编辑面板，公文预览嵌在面板内部 */
+    .dh-pane-title{font-weight:600;font-size:13px;color:var(--ds-text);margin:0 0 8px;padding-left:8px;border-left:4px solid #1677c8;}
+    .dh-pane-note{font-weight:normal;font-size:11px;color:#999;margin-left:6px;}
+    .dh-preview-paper{width:100%;min-height:1000px;margin:0 auto;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.18);padding:32px 5% 48px;box-sizing:border-box;font-family:'仿宋','FangSong','STFangsong',serif;color:#000;}
+    .dh-pv-head{display:block;width:100%;margin:0 auto 10px;}
+    .dh-pv-title{text-align:center;font-family:'宋体','SimSun',serif;font-size:20pt;font-weight:bold;letter-spacing:2px;margin:0 0 14px;line-height:1.5;}
+    .dh-pv-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px;line-height:1.75;}
+    .dh-pv-table th,.dh-pv-table td{border:1px solid #000;padding:5px 6px;vertical-align:top;word-break:break-all;}
+    .dh-pv-table .tag{width:92px;text-align:center;font-family:'黑体','SimHei',sans-serif;font-weight:600;background:#fafafa;vertical-align:middle;}
+    .dh-pv-table .photo{width:100px;text-align:center;vertical-align:middle;}
+    .dh-pv-photo-img{width:88px;height:120px;object-fit:cover;display:block;margin:0 auto;}
+    /* 前 3 行（学生信息/违纪时间/信息来源，照片格合并区）最小行高，保证包住照片格、边框闭合 */
+    .dh-pv-table tbody tr:nth-child(-n+3){height:46px;}
+    .dh-pv-section-title{text-align:center;font-weight:bold;font-size:14px;font-family:'黑体','SimHei',sans-serif;}
+    .dh-pv-lines{white-space:pre-wrap;}
+    .dh-pv-total{text-align:right;font-weight:bold;margin-top:6px;border-top:1px solid #000;padding-top:4px;}
+    .dh-pv-sign{margin-top:28px;text-align:right;padding-right:56px;}
+    .dh-pv-sign-in{display:inline-block;text-align:center;position:relative;font-weight:600;min-width:110px;line-height:1.9;}
+    .dh-pv-seal{position:absolute;width:118px;height:118px;left:50%;top:50%;transform:translate(-50%,-50%);opacity:.45;pointer-events:none;}
+    /* 全屏面板下不再降级为上下堆叠：任意窗口宽度都保持左编辑、右预览 */
+
+    /* 全屏登记：A4 预览纸保持纸张宽度并居中；超宽屏时编辑列不无限拉伸 */
+    .dh-preview-paper{max-width:210mm;}
+
+    /* 违纪处置登记：左编辑面板 + 右 A4 预览面板双栏 */
+    .dh-split{display:flex;gap:16px;align-items:flex-start;}
+    .dh-split-edit{flex:0 0 46%;max-width:46%;min-width:0;}
+    .dh-split-preview{flex:1;min-width:0;}
+
+    /* ===== 学生德育编辑面板：顶部工具条（文件头/公章、导出）吸顶固定，只让表单滚动 =====
+       与下方教职工 #tdhBody 工具条同一套参数。滚动容器 .dh-body 的 padding 是 16px，
+       所以 top:-16px 必须配 margin-top:-16px；否则吸顶前会先位移 16px，
+       看起来就是“没完全固定 + 上下抖动”。JS 里不要再覆盖 margin。 */
+    #dhBody > [data-dh-toolbar="1"] {
+        position: sticky;
+        top: -16px;
+        z-index: 20;
+        background: var(--ds-bg-elev-1);
+        padding: 10px 0 !important;
+        margin: -16px 0 8px 0 !important;
+        border-bottom: 1px solid var(--ds-line);
+        box-sizing: border-box;
+        max-width: 100%;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, .06);
+        overflow-anchor: none;
+    }
+    /* 关闭滚动锚定：右侧预览随输入实时重排时，浏览器不再挪动滚动位置补偿，消除抖动 */
+    #dhBody { overflow-anchor: none; }
+
+    /* ===== 处置过程 / 申诉复核 / 登记人：与主系统同版式 =====
+       居中区块标题；每个环节「环节名」独占一行，下一行是 日期 + 经办人 + 备注；
+       申诉复核一行四控件，复核结论整行；登记人单独一行。 */
+    .dh-proc-block{margin-top:16px;padding-top:4px;border-top:1px solid var(--ds-line);}
+    .dh-sec-title{text-align:center;font-weight:700;font-size:14px;color:var(--ds-text);margin:12px 0 10px;letter-spacing:.5px;}
+    .dh-sec-title-line{border-top:1px solid var(--ds-line);padding-top:12px;}
+    .dh-step{margin-bottom:10px;}
+    .dh-step-name{font-size:12.5px;font-weight:600;color:var(--ds-text);margin-bottom:4px;}
+    .dh-step-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+    .dh-in-date{flex:0 0 150px;width:150px;}
+    .dh-in-op{flex:0 0 110px;width:110px;}
+    .dh-in-note{flex:1 1 120px;min-width:120px;}
+    .dh-ap-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;margin-bottom:10px;}
+    .dh-ap-f{display:flex;align-items:center;gap:6px;margin:0;font-weight:400;font-size:12.5px;color:var(--ds-text-2);min-width:0;}
+    .dh-ap-f>span{white-space:nowrap;}
+    .dh-ap-f .form-control{flex:1 1 auto;width:auto;min-width:0;}
+    .dh-in-status{flex:1 1 auto;}
+    .dh-in-date2,.dh-in-op2{flex:1 1 auto;}
+    .dh-ap-result-lbl{font-size:12.5px;color:var(--ds-text-2);margin:2px 0 5px;}
+    .dh-ap-result{width:100%;resize:vertical;}
+    .dh-recorder-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--ds-line);font-size:12.5px;}
+    .dh-recorder-lbl{font-weight:700;color:var(--ds-text);margin-right:10px;}
+    .dh-recorder-op{color:var(--ds-text-2);}
+    .dh-in-recorder{flex:0 0 300px;width:300px;}
+
+    /* 预览纸表格硬约束：确保是真正的表格格子，不被任何全局样式改成圆角小标签 */
+    #dhPreview table.dh-pv-table,#tdhPreview table.dh-pv-table{border-collapse:collapse !important;table-layout:fixed !important;width:100% !important;}
+    #dhPreview table.dh-pv-table>tbody>tr>td,#tdhPreview table.dh-pv-table>tbody>tr>td{border:1px solid #000 !important;border-radius:0 !important;display:table-cell !important;
+        background:#fff !important;box-shadow:none !important;padding:5px 6px !important;vertical-align:top !important;
+        font-family:'仿宋','FangSong','STFangsong',serif;font-size:12px;line-height:1.75;white-space:pre-wrap;word-break:break-all;}
+    #dhPreview table.dh-pv-table>tbody>tr>td.tag,#tdhPreview table.dh-pv-table>tbody>tr>td.tag{width:92px !important;text-align:center !important;vertical-align:middle !important;
+        background:#fafafa !important;font-family:'黑体','SimHei',sans-serif !important;font-weight:600 !important;}
+    #dhPreview table.dh-pv-table>tbody>tr>td.photo,#tdhPreview table.dh-pv-table>tbody>tr>td.photo{width:100px !important;text-align:center !important;vertical-align:middle !important;}
+
+    /* 深色主题：登记表预览纸与「发布通知」一致——深色纸、浅色字（只影响屏幕，打印/导出仍是白纸黑字） */
+    @media screen {
+        :root:not([data-theme="light"]):not([data-theme="paper"]) .dh-preview-paper {
+            background: #161b24 !important;
+            color: #e7ecf4 !important;
+            box-shadow: 0 2px 14px rgba(0,0,0,.55) !important;
+        }
+        :root:not([data-theme="light"]):not([data-theme="paper"]) #dhPreview table.dh-pv-table>tbody>tr>td,
+        :root:not([data-theme="light"]):not([data-theme="paper"]) #tdhPreview table.dh-pv-table>tbody>tr>td {
+            background: #161b24 !important;
+            border-color: #46536a !important;
+            color: #e7ecf4 !important;
+        }
+        :root:not([data-theme="light"]):not([data-theme="paper"]) #dhPreview table.dh-pv-table>tbody>tr>td.tag,
+        :root:not([data-theme="light"]):not([data-theme="paper"]) #tdhPreview table.dh-pv-table>tbody>tr>td.tag {
+            background: #1c232e !important;
+        }
+        :root:not([data-theme="light"]):not([data-theme="paper"]) .dh-preview-paper .dh-pv-table th {
+            background: #1c232e !important;
+            border-color: #46536a !important;
+            color: #e7ecf4 !important;
+        }
+        :root:not([data-theme="light"]):not([data-theme="paper"]) .dh-preview-paper .dh-pv-total {
+            border-top-color: #46536a !important;
+        }
+        :root:not([data-theme="light"]):not([data-theme="paper"]) .dh-preview-paper .dh-pv-seal {
+            opacity: .32;
+        }
+        /* 纸内手工着色的文字在深色底上提亮，保持原有红/绿/蓝语义 */
+        :root:not([data-theme="light"]):not([data-theme="paper"]) .dh-preview-paper [style*="#c62828"],
+        :root:not([data-theme="light"]):not([data-theme="paper"]) .dh-preview-paper [style*="#d32f2f"] { color: #ff8f8f !important; }
+        :root:not([data-theme="light"]):not([data-theme="paper"]) .dh-preview-paper [style*="#2e7d32"],
+        :root:not([data-theme="light"]):not([data-theme="paper"]) .dh-preview-paper [style*="#388e3c"] { color: #8fd694 !important; }
+        :root:not([data-theme="light"]):not([data-theme="paper"]) .dh-preview-paper [style*="#1565c0"],
+        :root:not([data-theme="light"]):not([data-theme="paper"]) .dh-preview-paper [style*="#1677c8"] { color: #7ab8ff !important; }
+    }
+
+    /* 违纪登记编辑面板：跟随深色主题（预览纸仍是白纸黑字） */
+    #dhBody .dh-split-edit{background:var(--ds-bg-elev-1);}
+    #dhBody .dh-form-box{border:1px solid var(--ds-line) !important;background:var(--ds-bg-elev-1) !important;}
+    #dhBody .dh-split-edit td.dh-lbl{border:1px solid var(--ds-line) !important;background:var(--ds-bg-elev-2) !important;color:var(--ds-text) !important;}
+    #dhBody .dh-split-edit td.dh-cell,
+    #dhBody .dh-split-edit td.dh-photo-cell{border:1px solid var(--ds-line) !important;background:transparent !important;color:var(--ds-text) !important;}
+    #dhBody #dh-photo-preview{border-color:var(--ds-line) !important;background:var(--ds-bg-elev-2) !important;}
+    /* 深色底上把暗色系文字提亮，保证可读 */
+    #dhBody .dh-split-edit span[style*="#1565c0"]{color:#7ab8ff !important;}
+    #dhBody .dh-split-edit span[style*="#c62828"]{color:#ff8f8f !important;}
+    #dhBody .dh-split-edit span[style*="#2e7d32"]{color:#8fd694 !important;}
+    #dhBody .dh-split-edit div[style*="#c62828"],
+    #dhBody .dh-form-box > div[style*="#c62828"]{color:#ff8f8f !important;}
+    #dhBody .dh-split-edit div[style*="#2e7d32"]{color:#8fd694 !important;}
+        .dh-mask.is-split{left:var(--ds-sidebar-w,232px)}
+        .dh-drawer.is-split .dh-body{max-height:calc(100vh - 56px);overflow-y:auto}
+                #dhBody .tdh-split-preview{position:static;max-height:calc(100vh - 200px);overflow-y:auto}
+        .dh-split-toolbar{flex:0 0 auto}
+        .dh-doc-title{font-weight:600;font-size:14px;color:var(--ds-danger);margin-bottom:10px}
+        .doc-tabs{position:sticky;top:-28px;z-index:5;display:flex;flex-wrap:wrap;gap:6px;margin:-10px 0 14px;padding:8px 0;background:var(--ds-bg-elev-1);border-bottom:1px solid var(--ds-line)}
+        .doc-icon:empty{display:none}
+        .drawer-summary{background:var(--ds-bg-elev-2);padding:8px 12px;border-radius:var(--ds-r-2);margin-bottom:12px;display:flex;align-items:center;gap:16px;flex-wrap:nowrap;white-space:nowrap;font-size:13px}
+        .drawer-summary .lbl{color:var(--ds-text-3)}
+        .drawer-summary .chip{padding:2px 10px;background:color-mix(in srgb,var(--ds-info) 14%,transparent);border-radius:var(--ds-r-1);font-weight:600;color:var(--ds-accent)}
+        .drawer-summary .src-wrap{margin-left:auto;display:inline-flex;align-items:center;gap:10px}
+        .rule-del{margin-left:6px;color:var(--ds-text-3);cursor:pointer;font-size:14px}
+        .custom-add-btn{margin-top:8px;width:100%}
+        .rule-cols{display:flex;gap:20px;align-items:flex-start}
+        .rule-cols > div{flex:1;min-width:0}
+        .rule-cols .col-deduct{border-left:1px solid var(--ds-line);padding-left:20px}
+        .rule-custom{margin-top:10px;padding-top:6px;border-top:1px dashed var(--ds-line-2)}
+        .rule-custom-title{font-size:12px;color:var(--ds-text-3);margin-bottom:4px}
+        .pagination-tip{padding:8px 16px;color:var(--ds-text-3);font-size:13px}
+        .rule-section-static{cursor:default}
+        .src-label{font-size:13px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;margin:0}
+        .rule-count-wrap{display:inline-flex;align-items:center;gap:2px;flex-shrink:0}
+        .rule-cnt-btn{cursor:pointer;user-select:none;color:var(--ds-accent);font-weight:bold;width:20px;height:22px;line-height:20px;text-align:center;border:1px solid var(--ds-line-2);border-radius:var(--ds-r-1);background:var(--ds-bg-elev-2);font-size:13px;flex-shrink:0}
+        .rule-count{width:42px;padding:2px 2px;font-size:12px;text-align:center;cursor:default}
+        .rule-dates{flex-basis:100%;display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:3px}
+        .rule-date{width:118px;padding:1px 4px;font-size:12px}
+        .cr-dialog-mask{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center}
+        .cr-dialog-box{background:var(--ds-bg-elev-1);border:1px solid var(--ds-line);border-radius:var(--ds-r-3);box-shadow:0 8px 32px rgba(0,0,0,.2);min-width:340px;padding:28px 32px 20px;text-align:center}
+        .cr-dialog-title{font-size:18px;font-weight:600;color:var(--ds-text);margin-bottom:16px}
+        .cr-dialog-label{display:block;font-size:13px;color:var(--ds-text-3);margin-bottom:4px}
+        .cr-dialog-footer{display:flex;justify-content:center;gap:12px}
+        .cr-dialog-icon{font-size:42px;margin-bottom:10px}
+        .cr-dialog-form{text-align:left;margin-bottom:20px}
+        .cr-dialog-field{margin-bottom:12px}
+        .print-preview-overlay {
+            position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.5); z-index: 2000;
+            display: flex; justify-content: center; align-items: flex-start;
+            padding: 24px 16px; overflow: auto;
+        }
+        .print-preview-container {
+            background: #fff; border-radius: 6px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.25);
+            /* max-width 不锁死：高DPI Windows 125%缩放时297mm≈1404px，150%时≈1685px，
+             * 固定值会导致白纸右侧被裁掉，出现"落款不右对齐/右侧大片空白" */
+            width: auto; max-width: none; min-width: 1200px;
+            display: flex; flex-direction: column;
+            overflow: visible;
+        }
+        .print-preview-toolbar {
+            padding: 10px 16px; background: #f8f9fa;
+            border-bottom: 1px solid #e0e0e0;
+            display: flex; justify-content: space-between; align-items: center;
+            flex-shrink: 0;
+        }
+        .print-preview-toolbar .title {
+            font-size: 14px; font-weight: 600; color: #333;
+        }
+        .print-preview-body {
+            padding: 24px; overflow: auto; background: #e9ecef;
+            flex: 1;
+        }
+        .print-paper {
+            background: #fff; padding: 12mm 14mm;
+            margin: 0 auto; box-shadow: 0 2px 12px rgba(0,0,0,0.1);
+            min-height: 396mm; width: 100%; max-width: 297mm;  /* 标准 A3: 297×420mm */
+        }
+        /* 预览态标题：与打印态一致，24pt 加黑加字距 */
+        .print-paper h1 {
+            font-size: 24pt; font-weight: bold; color: #000;
+            letter-spacing: 3pt; margin: 0;
+        }
+        /* 预览态表格样式（与打印态保持一致，按A3内容区宽度269mm分配列宽） */
+        .print-paper table {
+            border-collapse: collapse; width: 100%;
+            font-size: 13px; table-layout: fixed;
+        }
+        .print-paper table th, .print-paper table td {
+            border: 1px solid #333; padding: 5px 6px;
+            text-align: center; word-wrap: break-word;
+            white-space: normal; overflow: hidden;
+            line-height: 1.5; color: #000; background: #fff;
+        }
+        .print-paper table thead th {
+            background: #fff; color: #000; font-weight: bold;
+            border: 1.5px solid #000; border-bottom: 2px solid #000;
+        }
+        /* 预览态：去除扣分/加分/总分的彩色样式，统一黑字白底 */
+        .print-paper table td[style*="#c62828"],
+        .print-paper table td[style*="#2e7d32"],
+        .print-paper table td[style*="#fffbe6"] {
+            color: #000 !important;
+            background: #fff !important;
+            font-weight: normal !important;
+        }
+        @media print {
+            /* 0. @page 页面设置：A3 纵向，去掉浏览器默认页眉页脚 */
+            @page {
+                size: A3 portrait;
+                margin: 10mm;
+            }
+
+            /* ★ 1. 最前端写：打印预览覆盖层用 ID 选择器做强兜底，防止被全局 style.css 的
+             *    body:has(.print-preview-overlay) #app > div { display:none } 误隐藏。
+             *    （ID 选择器特异性 > class 选择器） */
+            #printOverlay,
+            .print-preview-overlay {
+                display: block !important;
+                visibility: visible !important;
+                position: static !important;
+                background: #fff !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                overflow: visible !important;
+                width: 100% !important;
+                max-width: none !important;
+                z-index: auto !important;
+            }
+            #printOverlay > *,
+            .print-preview-overlay > *,
+            #printOverlay .print-paper,
+            .print-preview-overlay .print-paper {
+                visibility: visible !important;
+            }
+            /* 白纸必须可见且块级。注意：绝不写 .print-paper * { display:revert } ——
+             * 会把 footerHtml 的 display:flex 还原成 block，导致打样布局错乱 */
+            #printOverlay .print-paper,
+            .print-preview-overlay .print-paper {
+                display: block !important;
+            }
+            /* 白纸所有子孙：只保证 visibility（可见），不强制 display 以免破坏 flex/table 等内联布局 */
+            #printOverlay .print-paper *,
+            .print-preview-overlay .print-paper * {
+                visibility: visible !important;
+            }
+
+            /* 2. 隐藏所有非打印元素：主内容、工具栏、抽屉等。
+             *    —— 不依赖 #app 内部选择器，避免误伤 overlay（overlay 也是 #app 子元素） */
+            .admin-layout, .sidebar, .topbar, .page-header,
+            .panel-toolbar, .pagination-bar, .edit-drawer, .drawer-mask,
+            .no-print, .moral-summary, .print-preview-toolbar {
+                display: none !important;
+                visibility: hidden !important;
+            }
+
+            /* 2. 打印浮层作为唯一输出载体
+             *    ★ 关键修复：推翻全局 style.css @media print 中破坏 A3 的规则：
+             *      - html,body { width:210mm } 硬锁 A4 宽度
+             *      - .print-paper { min-width:0; font-size:11.5px }
+             *      - .print-paper table { table-layout:auto; font-size:10.5px }
+             *    本页内用同选择器 + !important 靠后加载顺序覆盖全局样式 */
+            html, body {
+                background: #fff !important;
+                margin: 0 !important; padding: 0 !important;
+                width: 100% !important;              /* 解除 A4 210mm 硬限制 */
+                max-width: none !important;
+                height: auto !important;
+            }
+            #app {
+                width: 100% !important;
+                max-width: none !important;
+                display: block !important;
+            }
+            .print-preview-overlay {
+                position: static !important;
+                background: #fff !important;
+                padding: 0 !important; margin: 0 !important;
+                overflow: visible !important;
+                display: block !important;
+                width: 100% !important;
+                max-width: none !important;
+                visibility: visible !important;
+            }
+            .print-preview-container {
+                position: static !important;
+                background: #fff !important;
+                box-shadow: none !important;
+                border-radius: 0 !important;
+                max-width: none !important; width: 100% !important;
+                overflow: visible !important;
+            }
+            .print-preview-toolbar { display: none !important; }
+            .print-preview-body {
+                padding: 0 !important; background: #fff !important;
+                overflow: visible !important;
+                min-height: 0 !important;
+            }
+            /* A3 @page margin 10mm → 内容区宽度 277mm；彻底推翻全局 min-width:0 */
+            .print-paper {
+                padding: 0 !important; margin: 0 !important;
+                box-shadow: none !important; min-height: 0 !important;
+                max-width: none !important; width: 100% !important;
+                min-width: 277mm !important;
+                font-size: 12pt !important;
+                line-height: 1.5 !important;
+                visibility: visible !important;
+            }
+
+            /* 3. 强制打印背景色 */
+            * {
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+
+            /* 4. 表格：统一 A3 边框 + 列宽 + 字号，推翻全局 table-layout:auto / 10.5px
+             *    10列 mm 总和：15+35+23+18+52+52+18+18+20+27 = 278mm ≈ 277mm  */
+            .print-paper table {
+                border-collapse: collapse !important;
+                width: 100% !important;
+                max-width: none !important;
+                min-width: 277mm !important;
+                font-size: 12pt !important;
+                table-layout: fixed !important;
+            }
+            .print-paper table th,
+            .print-paper table td {
+                border: 1px solid #333 !important;
+                padding: 5px 6px !important;
+                text-align: center !important;
+                word-wrap: break-word !important;
+                white-space: normal !important;
+                overflow: visible !important;
+                line-height: 1.5 !important;
+                color: #000 !important;
+                background: #fff !important;
+                font-size: 12pt !important;
+                word-break: normal !important;
+            }
+            .print-paper table thead th {
+                background: #fff !important;
+                color: #000 !important;
+                font-weight: bold !important;
+                border: 1.5px solid #000 !important;
+                border-bottom: 2px solid #000 !important;
+                font-size: 12pt !important;
+            }
+            .print-paper table tbody tr {
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
+            }
+            .print-paper table thead { display: table-header-group !important; }
+
+            /* 5. 标题 + 表格 + 落款 一律占满 A3 内容区 277mm */
+            .print-paper > * {
+                width: 100% !important;
+                min-width: 277mm !important;
+                box-sizing: border-box !important;
+            }
+            .print-paper h1 {
+                font-size: 24pt !important;
+                font-weight: bold !important;
+                color: #000 !important;
+                letter-spacing: 3pt !important;
+                margin: 0 !important;
+                white-space: normal !important;
+                overflow: visible !important;
+                text-overflow: clip !important;
+                page-break-after: avoid !important;
+            }
+            /* 落款：三行右对齐（校名/政教处/日期统一 14pt，纯黑） */
+            .print-paper > div:last-child {
+                font-size: 14pt !important;
+                color: #000 !important;
+                page-break-inside: avoid !important;
+            }
+            .print-paper > div:last-child > div {
+                font-size: 14pt !important;
+                color: #000 !important;
+                text-align: right !important;
+            }
+            .print-paper > div { page-break-inside: avoid !important; }
+        }
+
+        /* ===== 政教管理：学生/教职工视图切换 ===== */
+        /* toolbar 先隐藏操作区，等 ui.js 整理完（打上 data-ds-tb）再显示，避免刷新闪现 */
+        .panel-toolbar .btn-group-action{visibility:hidden;pointer-events:none}
+        .panel-toolbar[data-ds-tb="1"] .btn-group-action{visibility:visible;pointer-events:auto}
+        /* 工具栏：左侧筛选区可压缩，右侧操作区整组不换行、不拉伸 */
+        .panel-toolbar{gap:8px 12px}
+        .panel-toolbar .btn-group-action{display:flex;flex:0 0 auto;flex-wrap:nowrap;gap:8px;align-items:center;justify-content:flex-end;margin-left:auto}
+        .panel-toolbar .btn-group-action > *{flex:0 0 auto;width:auto;white-space:nowrap}
+        /* 学生/教职工视图撑满内容区，表格内部滚动，避免被裁切且无法滚动 */
+        #moral-student-view, #moral-teacher-view{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+        #moral-teacher-view{overflow:auto}
+        /* 关键：未激活/空的教职工视图若仍占 flex 份额，会把学生视图（含底部提示条）顶到半空；
+           学生视图激活时必须让教职工视图彻底退出布局 */
+        #moral-teacher-view:empty,
+        #moral-teacher-view[style*="display: none"],
+        #moral-teacher-view[style*="display:none"]{display:none !important;flex:0 0 0;height:0;min-height:0;overflow:hidden}
+        /* 内容区去掉底部内边距，面板（底部提示条）贴到窗口最底边 */
+        #main-content.moral-fill{padding-bottom:0}
+        #moral-student-view .panel{flex:1 1 auto;display:flex;flex-direction:column;min-height:0;margin-bottom:0}
+        #tableCard{flex:1 1 auto;min-height:0;overflow:auto}
+        /* 横向不溢出页面：页面本身永不出现横向滚动条，登记列与右上按钮不会被推到窗外 */
+        html,body{overflow-x:hidden}
+        .app-content{min-width:0;overflow-x:hidden}
+        #moral-student-view, #moral-teacher-view, #moral-student-view .panel, #tableCard, .panel-toolbar, .moral-summary{min-width:0}
+        .pagination-bar{flex:0 0 auto}
+        .moral-tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+        #moral-teacher-view .tdh-name { font-weight: 620; color: var(--ds-text); }
+        #moral-teacher-view .tdh-num { font-variant-numeric: tabular-nums; text-align: center; }
+        /* 教职工违纪处置：左编辑 + 右 A4 预览 */
+        .tdh-toolrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+        .tdh-toolrow-label { font-size: 12px; color: var(--ds-text-3); }
+        .tdh-split { display: flex; gap: 16px; align-items: flex-start; }
+        .tdh-split-edit { flex: 0 0 44%; max-width: 44%; min-width: 0; }
+        .tdh-split-preview { flex: 1; min-width: 0; position: sticky; top: 0; }
+        .tdh-preview-paper {
+            width: 100%; min-height: 760px; margin: 0 auto; background: #fff; color: #000;
+            box-shadow: var(--ds-sh-2); padding: 26px 28px 40px; box-sizing: border-box;
+            font-family: '仿宋', 'FangSong', serif;
+        }
+        .tdh-pv-title { text-align: center; font-family: '宋体', 'SimSun', serif; font-size: 16pt; font-weight: 700; letter-spacing: 1px; margin: 0 0 12px; white-space: nowrap; }
+        .tdh-pv-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; line-height: 1.8; }
+        .tdh-pv-table th, .tdh-pv-table td { border: 1px solid #000; padding: 5px 6px; vertical-align: top; word-break: break-all; }
+        .tdh-pv-table .dh-tag { width: 96px; text-align: center; font-family: '黑体', 'SimHei', sans-serif; font-weight: 600; background: #fafafa; vertical-align: middle; }
+        .tdh-pv-table .dh-photo { width: 100px; text-align: center; vertical-align: middle; color: #666; }
+        .tdh-pv-table td { vertical-align: middle; }
+        .tdh-pv-lines { white-space: pre-wrap; }
+        .tdh-pv-head { display: block; width: 100%; margin: 0 auto 10px; }
+        .tdh-pv-sign { margin-top: 26px; text-align: right; padding-right: 40px; line-height: 1.9; position: relative; }
+        .tdh-pv-sign-in { display: inline-block; text-align: center; font-weight: 600; min-width: 120px; position: relative; }
+        .tdh-pv-seal {
+            position: absolute; width: 116px; height: 116px; left: 50%; top: 50%;
+            transform: translate(-50%, -50%); opacity: .5; pointer-events: none;
+        }
+        .tdh-modal-mask { position: fixed; inset: 0; background: rgba(4, 6, 10, .55); z-index: 1090; display: none; }
+        .tdh-modal {
+            position: fixed; top: 0; right: -980px; width: 940px; max-width: 96vw; height: 100vh;
+            background: var(--ds-bg-elev-1); box-shadow: var(--ds-sh-3); z-index: 1095; display: none;
+            flex-direction: column; overflow: hidden;
+        }
+        .tdh-modal.is-split { left: var(--ds-sidebar-w,232px); right: 0 !important; width: auto; max-width: none; border-radius: 0; }
+        .tdh-modal-mask.is-split { left: var(--ds-sidebar-w,232px); }
+        .tdh-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--ds-line); background: var(--ds-bg-elev-2); color: var(--ds-text); flex-shrink: 0; }
+        .tdh-modal-head h5 { margin: 0; font-size: var(--ds-fs-md); font-weight: 620; color: var(--ds-text) !important; }
+        .tdh-modal-body { flex: 1; overflow-y: auto; padding: 16px 18px; }
+    
+
+
+    /* 教职工违纪处置编辑面板：与学生抽屉同一套表格皮肤（浅色表格 + 深色面板） */
+    #tdhBody .dh-split-edit{background:var(--ds-bg-elev-1);}
+    #tdhBody .dh-form-box{border:1px solid var(--ds-line) !important;background:var(--ds-bg-elev-1) !important;border-radius:6px;}
+    #tdhBody .tdh-form{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;background:var(--ds-bg-elev-1);}
+    #tdhBody .tdh-form td{border:1px solid var(--ds-line);padding:6px 8px;vertical-align:middle;background:var(--ds-bg-elev-1);color:var(--ds-text);}
+    #tdhBody .tdh-form select.form-select{max-width:240px;display:inline-block;}
+    #tdhBody td.dh-lbl{background:var(--ds-bg-elev-2) !important;font-weight:600;text-align:center;color:var(--ds-text) !important;}
+    #tdhBody td.dh-cell{background:transparent !important;color:var(--ds-text) !important;}
+    #tdhBody td.dh-photo-cell{text-align:center;vertical-align:middle;background:transparent !important;}
+    #tdhBody #tdh-photo-preview{display:flex !important;align-items:center !important;justify-content:center !important;width:84px !important;height:108px !important;margin:0 auto 6px !important;border:1px solid var(--ds-line) !important;background:var(--ds-bg-elev-2) !important;overflow:hidden;color:var(--ds-text-3);font-size:11px;}
+    #tdhBody #tdh-photo-preview img{width:100%;height:100%;object-fit:cover;}
+    #tdhBody #tdh-photo-pick,#tdhBody #tdh-photo-clear{display:block;width:100%;box-sizing:border-box;font-size:11px;padding:3px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    #tdhBody #tdh-photo-clear{margin-top:4px;}
+    #tdhBody .tdh-photo-note{font-size:10px;color:var(--ds-text-3);margin-top:4px;line-height:1.35;}
+    #tdhBody .tdh-form-cap{font-weight:600;font-size:14px;color:var(--ds-danger);margin-bottom:10px;}
+    #tdhBody .tdh-tool-label{font-size:12px;color:var(--ds-text-3);}
+    #tdhBody .tdh-tool-sep{width:1px;height:18px;background:var(--ds-line);display:inline-block;}
+    #tdhBody .tdh-cell-note{font-size:12px;color:var(--ds-text-3);margin-left:6px;}
+    #tdhBody .tdh-cb-lab{display:inline-flex;align-items:center;gap:3px;margin-right:10px;margin-bottom:4px;font-size:12px;cursor:pointer;color:var(--ds-text);}
+    /* 单元格内手工着色的文字在深色底上提亮 */
+    #tdhBody .tdh-form span[style*="#c62828"],#tdhBody .tdh-form span[style*="#d32f2f"]{color:#ff8f8f !important;}
+    #tdhBody .tdh-form span[style*="#2e7d32"],#tdhBody .tdh-form span[style*="#388e3c"]{color:#8fd694 !important;}
+    #tdhBody .tdh-form span[style*="#1565c0"],#tdhBody .tdh-form span[style*="#1677c8"]{color:#7ab8ff !important;}
+    #tdhBody .dh-split-preview{min-width:0;}
+    #tdhBody .dh-preview-paper{max-width:210mm;}
+
+    /* ===== 教职工违纪处置登记：顶部工具条（文件头/公章、导出）固定，只让表单滚动 =====
+       与学生德育编辑面板的 [data-dh-toolbar] 完全同一套参数，避免两处观感不一致、
+       也避免整条工具条跟着滚动（此前只有 margin，滚起来会跑掉并带轻微抖动） */
+    #tdhBody > .dh-split-toolbar {
+        position: sticky;
+        top: -16px;
+        z-index: 20;
+        background: var(--ds-bg-elev-1);
+        padding: 10px 0 !important;
+        margin: -16px 0 8px 0 !important;
+        border-bottom: 1px solid var(--ds-line);
+        box-sizing: border-box;
+        max-width: 100%;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, .06);
+        overflow-anchor: none;
+    }
+
+/* ===== 工具栏按钮上的圆形数字角标（消息提示样式） ===== */
+#btn-filter-deducted, #btn-danger-view { position: relative; overflow: visible !important; }
+.tb-badge { position: absolute; top: -7px; right: -7px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #e5484d; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--ds-bg-elev-1, #fff); pointer-events: none; box-sizing: border-box; }
+.btn-danger .tb-badge { background: #fff; color: #c62828; box-shadow: 0 0 0 2px rgba(0, 0, 0, .16); }
+.tb-badge.is-zero { background: #9aa0a6; }
+.btn-danger .tb-badge.is-zero { background: #f1f3f5; color: #6b7280; }
+
+/* ===== 列表视图表格（重大处置预警）：单独定义列宽，避免套用主表 13 列宽度 ===== */
+.moral-table.list-danger col:nth-child(1) { width: 46px; }
+.moral-table.list-danger col:nth-child(2) { width: 122px; }
+.moral-table.list-danger col:nth-child(3) { width: 88px; }
+.moral-table.list-danger col:nth-child(4) { width: 64px; }
+.moral-table.list-danger col:nth-child(5) { width: 60px; }
+.moral-table.list-danger col:nth-child(6) { width: 64px; }
+.moral-table.list-danger col:nth-child(7) { width: 160px; }
+.moral-table.list-danger col:nth-child(8) { width: auto; }
+.moral-table.list-danger col:nth-child(9) { width: 104px; }
+.moral-table.list-danger col:nth-child(10) { width: 92px; }
+
+/* 列表视图：操作列按钮撑满单元格，避免按钮文字被省略；长文本列左对齐并自动换行 */
+.moral-table.list-danger td.cell-actions { min-width: 0; padding: 4px 6px; overflow: visible; text-overflow: clip; }
+.moral-table.list-danger td.cell-actions .btn { width: 100%; padding: 2px 4px; white-space: nowrap; }
+.moral-table.list-danger td.detail-cell { text-align: left; white-space: normal !important; word-break: break-word; line-height: 1.5; }
+
+/* ===== 底部提示条：贴在面板最底部固定显示（不随表格滚动被顶走，也不留底部空隙） ===== */
+#moral-student-view .panel { padding-bottom: 0; }
+#moral-student-view .pagination-bar {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 9px 4px 11px;
+  border-top: 1px solid var(--ds-line);
+  background: var(--ds-bg-elev-1);
+  border-radius: 0 0 var(--ds-r-3) var(--ds-r-3);
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+}
+#moral-student-view .pagination-tip { padding: 0; }

@@ -1,0 +1,39 @@
+
+      /* 台账页私有：仅令牌；内联编辑单元格 / 状态徽章 / 统计 / 汇总行 / 底部增加行条 */
+      .al-cell{width:100%;box-sizing:border-box;border:1px solid transparent;background:transparent;padding:2px 4px;font-size:var(--ds-fs-sm);border-radius:var(--ds-r-2);color:var(--ds-text);line-height:18px;text-align:center}
+      .al-cell:hover{border-color:var(--ds-line-2);background:var(--ds-bg-hover)}
+      .al-cell:focus{border-color:var(--ds-accent);background:var(--ds-bg-elev-2);outline:0;box-shadow:var(--ds-ring)}
+      .al-cell::placeholder{color:var(--ds-text-3)}
+      .al-cell[data-f="name"]{font-weight:600}
+      select.al-cell{appearance:none;padding-right:4px;cursor:pointer}
+      .al-badge{display:inline-block;padding:2px 9px;border-radius:10px;font-size:var(--ds-fs-xs);font-weight:600;white-space:nowrap;border:1px solid transparent}
+      .al-badge-inuse,.al-badge-good{background:color-mix(in srgb,var(--ds-ok) 16%,transparent);color:var(--ds-ok);border-color:color-mix(in srgb,var(--ds-ok) 35%,transparent)}
+      .al-badge-normal,.al-badge-light{background:color-mix(in srgb,var(--ds-info) 16%,transparent);color:var(--ds-info);border-color:color-mix(in srgb,var(--ds-info) 35%,transparent)}
+      .al-badge-heavy{background:color-mix(in srgb,var(--ds-warn) 16%,transparent);color:var(--ds-warn);border-color:color-mix(in srgb,var(--ds-warn) 35%,transparent)}
+      .al-badge-damaged{background:color-mix(in srgb,var(--ds-danger) 16%,transparent);color:var(--ds-danger);border-color:color-mix(in srgb,var(--ds-danger) 35%,transparent)}
+      .al-badge-idle{background:var(--ds-bg-elev-3);color:var(--ds-text-3);border-color:var(--ds-line)}
+      .al-badge-repair{background:color-mix(in srgb,var(--ds-warn) 16%,transparent);color:var(--ds-warn);border-color:color-mix(in srgb,var(--ds-warn) 35%,transparent)}
+      .al-badge-scrapped{background:color-mix(in srgb,var(--ds-danger) 16%,transparent);color:var(--ds-danger);border-color:color-mix(in srgb,var(--ds-danger) 35%,transparent)}
+      .al-stat-row{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center}
+      .al-stat{display:flex;flex-direction:row;align-items:baseline;gap:8px;white-space:nowrap}
+      .al-stat .lbl{color:var(--ds-text-3);font-size:var(--ds-fs-xs)}
+      .al-stat .val{font-size:var(--ds-fs-lg);font-weight:700}
+      .al-stat .v-blue{color:var(--ds-accent)}
+      .al-stat .v-green{color:var(--ds-ok)}
+      .al-stat .v-orange{color:var(--ds-warn)}
+      .al-stat .v-red{color:var(--ds-danger)}
+      .al-addrow-bar{position:sticky;bottom:0;left:0;width:100%;z-index:6;display:flex;align-items:center;justify-content:center;gap:10px;padding:8px;border-top:1px solid var(--ds-line);background:var(--ds-bg-elev-1)}
+      .al-addrow-bar .tip{color:var(--ds-text-3);font-size:var(--ds-fs-xs)}
+      .al-summary-row td{background:var(--ds-bg-elev-2);font-weight:700;color:var(--ds-text-2);position:sticky;bottom:36px;z-index:5;text-align:center}
+      .row-scrapped td{color:var(--ds-text-3)}
+      .row-scrapped .col-name{text-decoration:line-through}
+      .col-money{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+      .al-bd-cnt{display:inline-block;min-width:16px;padding:0 4px;border-radius:9px;background:var(--ds-bg-elev-3);color:var(--ds-danger);font-size:var(--ds-fs-xs);font-weight:700;line-height:16px}
+      .al-bd-cnt:empty{display:none}
+      /* 政教台账：固定列宽，避免行内输入框把表撑出容器 */
+      .ml-assets{table-layout:fixed;width:100%}
+      .ml-assets th,.ml-assets td{overflow:hidden}
+      .ml-assets .al-cell{width:100%!important;max-width:100%}
+      .ml-assets .al-act-btns{white-space:normal;line-height:1.9}
+      .ml-assets td.al-act-btns{max-width:none;overflow:visible}
+    

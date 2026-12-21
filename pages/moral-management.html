@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<!--
+ * ===================================================================
+ * moral-management.html  政教管理独立页面
+ * 功能：学生考勤与德育量化积分公示表（点击学生姓名进入编辑面板，按扣分/加分细则勾选）
+ * ===================================================================
+-->
+<html lang="zh-CN" data-theme="light" data-accent="brass" data-font="std" class="sj-shell sj-hiding">
+<head>
+    <meta charset="utf-8">
+    
+<!--sj-theme-preload--><script>(function(){try{
+var K='sj_theme_pref',raw='';
+try{raw=localStorage.getItem('__sj_theme_mirror')||''}catch(e){}
+try{if(!raw)raw=localStorage.getItem(K)||''}catch(e){}
+if(!raw){try{var m=document.cookie.match(new RegExp('(?:^|; )'+K+'=([^;]*)'));if(m)raw=decodeURIComponent(m[1])}catch(e){}}
+var p={};try{p=JSON.parse(raw||'{}')||{}}catch(e){}
+if(p.v!==3)p={};
+var t=p.theme||'ink';
+if(t==='auto'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'ink':'light'}
+if(t==='paper')t='light';
+if(t==='dark')t='ink';
+if(t==='green')t='forest';
+if(t==='orange')t='amber';
+var BG={ink:'#0e1116',graphite:'#121416',navy:'#0b1017',wine:'#120e10',forest:'#0d1211',amber:'#13100c',light:'#f1f4f8'};
+if(!BG[t])t='ink';
+var A={brass:1,copper:1,teal:1,green:1,steel:1,crimson:1,sand:1,slate:1};
+var F={compact:1,std:1,comfort:1,large:1};
+var r=document.documentElement;
+r.setAttribute('data-theme',t);
+r.setAttribute('data-accent',A[p.accent]?p.accent:'brass');
+r.setAttribute('data-font',F[p.font]?p.font:'std');
+r.style.backgroundColor=BG[t];
+try{r.style.setProperty('color-scheme',t==='light'?'light':'dark')}catch(e){}
+}catch(e){}})();</script>
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>政教管理 - 榮玲康胶队中小学政教处管理系统</title>
+    <!-- 主题首屏同步：必须在样式之前执行，避免先白后黑 -->
+    <script src="../assets/js/theme-boot.js"></script>
+    <script src="../assets/js/shell-cache.js"></script>
+    <link href="../assets/lib/bootstrap.min.css" rel="stylesheet">
+    <link href="../assets/lib/bootstrap-icons.css" rel="stylesheet">
+    <link href="../assets/css/theme.css?v=20261205d" rel="stylesheet">
+    <link href="../assets/css/ds.css?v=20261204n" rel="stylesheet">
+    <link href="../assets/css/legacy-shell.css" rel="stylesheet">
+<link rel="icon" type="image/png" href="../tupian/xuexiaoLOGO.png">
+    <link href="../assets/css/pages/moral-management.css" rel="stylesheet">
+
+    <script src="../assets/js/legacy-shell-boot.js"></script>
+</head>
+<body>
+<div id="sjTitleBar"><img class="sj-tb-logo" src="../政教处.ico" alt=""><span class="sj-tb-brand">政教处管理系统</span><button type="button" class="sj-tb-btn" data-act="settings">设置</button><button type="button" class="sj-tb-btn" data-act="about" style="min-width:90px">关于应用</button><span class="sj-tb-spacer"></span><button type="button" class="sj-tb-btn sj-tb-win" data-act="min">—</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="max">□</button><button type="button" class="sj-tb-btn sj-tb-win" data-act="close">✕</button></div>
+<div id="app"></div>
+<script>window.__sjGhostShell&&window.__sjGhostShell()</script>
+
+<!-- 编辑面板（侧边抽屉） -->
+<div class="drawer-mask" id="drawerMask"></div>
+<div class="edit-drawer" id="editDrawer">
+    <div class="drawer-header">
+        <h5 id="drawerTitle">编辑德育记录</h5>
+        <button type="button" class="btn-close btn-close-white" id="btn-close-drawer" aria-label="关闭"></button>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+    <div class="drawer-footer">
+        <div class="drawer-total-box">
+            扣分：<span id="totalDeduct" class="total-deduct">0</span> 分
+            &nbsp;|&nbsp; 加分：<span id="totalAdd" class="total-add">0</span> 分
+            &nbsp;|&nbsp; <span>总分：</span><span class="total-num" id="totalScore">100</span><span>分</span>
+        </div>
+        <div>
+            <button type="button" class="btn btn-outline-danger btn-sm" id="btn-drawer-del-student" title="退学/转学：从名册删除该学生及其本学期关联记录">删除该学生</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-drawer-cancel">取消</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-drawer-save">保存</button>
+        </div>
+    </div>
+</div>
+
+<!-- 违纪处置登记抽屉 -->
+<div class="drawer-mask dh-mask" id="dhMask"></div>
+<div class="dh-drawer" id="dhModal">
+    <div class="dh-header">
+        <h5>⚠ 违纪处置登记</h5>
+        <div class="dh-header-actions" id="dhHeaderActions"></div>
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="dh-close" aria-label="关闭">关闭</button>
+    </div>
+    <div class="dh-body" id="dhBody"></div>
+</div>
+
+<!-- 校规 / 学生守则 抽屉 -->
+<div class="doc-mask" id="docMask"></div>
+<div class="doc-drawer" id="docModal">
+    <div id="docHeader" class="doc-header">
+        <div class="doc-head">
+            <span id="docIcon" class="doc-icon"></span>
+            <h5 id="docTitle">校规</h5>
+        </div>
+        <div class="doc-actions">
+            <button type="button" id="doc-export-word" title="导出Word文档" class="doc-export-word">导出Word</button>
+            <button type="button" class="btn-close btn-close-white" id="doc-close" aria-label="关闭"></button>
+        </div>
+    </div>
+    <div id="docBody" class="doc-body"></div>
+</div>
+
+<!-- 教职工违纪处置抽屉：左编辑 + 右 A4 实时预览 -->
+<div class="tdh-modal-mask" id="tdhMask"></div>
+<div class="tdh-modal" id="tdhModal">
+    <div class="tdh-modal-head">
+        <h5 id="tdhModalTitle">教职工违纪处置登记</h5>
+        <div class="d-flex gap-2">
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="tdh-cancel-edit">取消编辑</button>
+            <button type="button" class="btn btn-primary btn-sm" id="tdh-btn-save">保存</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="tdh-close">关闭</button>
+        </div>
+    </div>
+    <div class="tdh-modal-body" id="tdhModalBody"></div>
+</div>
+
+</div>
+
+<!-- 教职工加减分编辑抽屉（与学生德育编辑面板同构） -->
+<div class="drawer-mask" id="tdhScoreMask"></div>
+<div class="edit-drawer" id="tdhScoreDrawer">
+    <div class="drawer-header">
+        <h5 id="tdhScoreDrawerTitle">编辑 - 加减分</h5>
+        <button type="button" class="btn-close btn-close-white" id="tdh-score-drawer-close" aria-label="关闭"></button>
+    </div>
+    <div class="drawer-body" id="tdhScoreDrawerBody"></div>
+    <div class="drawer-footer">
+        <div class="drawer-total-box">
+            扣分：<span id="tdhTotalDeduct" class="total-deduct">0</span> 分
+            &nbsp;|&nbsp; 加分：<span id="tdhTotalAdd" class="total-add">0</span> 分
+            &nbsp;|&nbsp; <span>总分：</span><span class="total-num" id="tdhTotalScore">100</span><span>分</span>
+        </div>
+        <div>
+            <button type="button" class="btn btn-secondary btn-sm" id="tdh-score-cancel">取消</button>
+            <button type="button" class="btn btn-primary btn-sm" id="tdh-score-save">保存</button>
+        </div>
+    </div>
+</div>
+
+<script src="../assets/lib/jquery.min.js"></script>
+<script src="../assets/lib/bootstrap.bundle.min.js"></script>
+<script src="../assets/js/common.js?v=20261213c"></script>
+<script src="../assets/js/sj-datepicker.js?v=20261204n"></script>
+<script src="../assets/js/legacy-auth.js"></script>
+<script src="../assets/js/legacy-modals.js"></script>
+<script src="../assets/js/legacy-dropdown.js"></script>
+<script src="../assets/js/legacy-sysmodal.js"></script>
+<script src="../assets/js/office-notice.js"></script>
+<script src="../assets/js/legacy-import.js"></script>
+<script src="../assets/js/layout.js?v=20261213c"></script>
+<script src="../assets/js/data-package.js"></script>
+<script src="../assets/js/quick-import.js"></script>
+<script src="../assets/js/import-hub.js"></script>
+<script src="../assets/js/timetable-grid-import.js"></script>
+<script src="../assets/js/theme-switcher.js?v=20261201"></script>
+<script src="../assets/js/ui.js?v=20261201c"></script>
+<!-- xlsx-js-style（Excel 导入/导出） -->
+<script src="../assets/lib/xlsx.bundle.js"></script>
+<!-- docx.js（系统内直接生成并下载 Word 文档） -->
+<script async src="../assets/js/doc-assets.js"></script>
+<script async src="../assets/lib/html2canvas.min.js"></script>
+<script src="../assets/lib/docx.index.umd.js"></script>
+<script src="../assets/js/excel-export.js?v=20261204n"></script>
+
+<script src="../assets/js/pages/moral-management.js"></script>
+<script src="../assets/js/legacy-titlebar.js"></script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

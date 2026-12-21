@@ -1,0 +1,25 @@
+# ===== 打包产物 / 安装包（不入库） =====
+*.exe
+tools/setup/payload.zip
+electron/dist-electron/
+electron/asar_backups/
+
+# ===== 运行时依赖 =====
+node_modules/
+package-lock.json
+
+# ===== 备份与临时文件 =====
+*.bak
+*.bak-*
+*.log
+
+# ===== .NET 压缩程序集（安装器内嵌用，运行时随安装包释放） =====
+System.IO.Compression.dll
+System.IO.Compression.FileSystem.dll
+
+# ===== 运行期可替换素材（示例轮播图，不纳入源码仓库） =====
+首页图片/
+
+# ===== 系统/编辑器杂项 =====
+.DS_Store
+Thumbs.db
