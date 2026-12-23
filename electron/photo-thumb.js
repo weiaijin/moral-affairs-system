@@ -93,6 +93,29 @@ function thumbCachePath(abs, size, systemData) {
     } catch (e) { return ''; }
 }
 
+/* [SJ_PERF2] 缩略图缓存上限：超过 600 张或 200MB 时按最久未用（mtime）淘汰；最多每 60 秒检查一次 */
+var _thumbPruneAt = 0;
+function pruneThumbCache(dir) {
+    var now = Date.now();
+    if (now - _thumbPruneAt < 60000) return;
+    _thumbPruneAt = now;
+    try {
+        var names = fs.readdirSync(dir).filter(function (n) { return /\.jpg$/i.test(n); });
+        if (names.length <= 600) return;
+        var arr = names.map(function (n) {
+            var p = path.join(dir, n), st = null;
+            try { st = fs.statSync(p); } catch (e) {}
+            return st ? { p: p, t: st.mtimeMs, s: st.size } : null;
+        }).filter(Boolean).sort(function (a, b) { return a.t - b.t; });
+        var total = 0; arr.forEach(function (x) { total += x.s; });
+        var over = names.length - 600, i = 0;
+        while (i < arr.length && (over > 0 || total > 200 * 1024 * 1024)) {
+            try { fs.unlinkSync(arr[i].p); total -= arr[i].s; over--; } catch (e) {}
+            i++;
+        }
+    } catch (e) {}
+}
+
 /** 返回证件照缩略图 dataURL；cacheOnly=true 时只读缓存不生成，用于后台预热 */
 function thumbDataUrl(abs, size, systemData, cacheOnly) {
     size = size || 160;
@@ -116,7 +139,7 @@ function thumbDataUrl(abs, size, systemData, cacheOnly) {
                 img = orientBitmap(img, readExifOrientation(abs));
                 var jpg = img.toJPEG(82);
                 if (jpg && jpg.length) {
-                    try { if (cache) fs.writeFileSync(cache, jpg); } catch (e2) {}
+                    try { if (cache) { fs.writeFileSync(cache, jpg); pruneThumbCache(path.dirname(cache)); } } catch (e2) {}
                     return 'data:image/jpeg;base64,' + jpg.toString('base64');
                 }
             }

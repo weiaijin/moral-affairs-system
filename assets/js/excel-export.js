@@ -33,6 +33,81 @@
         }
     })() : (global.XLSX || global.XLSXStyle);
 
+    /* ===== [SJ_PERF3] 导出生成移到 Web Worker：XLSX.write 不再占用界面线程；导出期间右下角显示临时进度浮层 ===== */
+    var __wbWorker = null, __wbSeq = 0, __wbWait = {}, __wbBroken = false;
+    var __busy = 0, __busyEl = null, __busyTimer = null, __busyStart = 0;
+    function __busyRender() {
+        if (typeof document === 'undefined' || !document.body) return;
+        if (!__busy) {
+            if (__busyTimer) { clearInterval(__busyTimer); __busyTimer = null; }
+            if (__busyEl && __busyEl.parentNode) __busyEl.parentNode.removeChild(__busyEl);
+            __busyEl = null;
+            return;
+        }
+        if (!__busyEl) {
+            __busyStart = Date.now();
+            var el = document.createElement('div');
+            el.id = 'sj-export-busy';
+            el.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:2147483000;background:rgba(17,24,39,.92);color:#fff;font:13px/1.5 "Microsoft YaHei",sans-serif;padding:9px 14px;border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.28);pointer-events:none;letter-spacing:.2px;';
+            el.textContent = '正在生成 Excel，请稍候…';
+            document.body.appendChild(el);
+            __busyEl = el;
+            __busyTimer = setInterval(function () {
+                if (__busyEl) __busyEl.textContent = '正在生成 Excel，请稍候… ' + ((Date.now() - __busyStart) / 1000).toFixed(1) + ' 秒';
+            }, 200);
+        }
+    }
+    function __busyAdd() { __busy++; __busyRender(); }
+    function __busyDone() { __busy = Math.max(0, __busy - 1); __busyRender(); }
+    function __workerUrl() {
+        try {
+            var sc = document.querySelector('script[src*="excel-export.js"]');
+            if (sc && sc.src) return new URL('export-worker.js', sc.src).href;
+        } catch (e) {}
+        var base = (typeof location !== 'undefined' && /\/pages\//i.test(location.pathname)) ? '../assets/js/' : 'assets/js/';
+        return new URL(base + 'export-worker.js', location.href).href;
+    }
+    function __failover() {
+        __wbBroken = true;
+        Object.keys(__wbWait).forEach(function (k) {
+            var p = __wbWait[k]; delete __wbWait[k];
+            try { p.resolve(XLSX.write(p.wb, { bookType: 'xlsx', type: 'array' })); } catch (e) { p.reject(e); }
+        });
+    }
+    function __ensureWorker() {
+        if (__wbBroken) return null;
+        if (__wbWorker) return __wbWorker;
+        try {
+            if (typeof Worker !== 'function') { __wbBroken = true; return null; }
+            var w = new Worker(__workerUrl());
+            w.onmessage = function (ev) {
+                var d = ev.data || {};
+                var p = __wbWait[d.id];
+                if (!p) return;
+                delete __wbWait[d.id];
+                if (d.ok && d.buf) p.resolve(d.buf);
+                else { try { p.resolve(XLSX.write(p.wb, { bookType: 'xlsx', type: 'array' })); } catch (e) { p.reject(e); } }
+            };
+            w.onerror = function () { try { w.terminate(); } catch (e) {} __wbWorker = null; __failover(); };
+            __wbWorker = w;
+            return w;
+        } catch (e) { __wbBroken = true; return null; }
+    }
+    // 与 XLSX.write(wb, { bookType: 'xlsx', type: 'array' }) 产物等价，但在 Worker 线程生成；Worker 不可用时自动回退主线程
+    function writeWbAsync(wb) {
+        return new Promise(function (resolve, reject) {
+            var w = __ensureWorker();
+            if (!w) { try { resolve(XLSX.write(wb, { bookType: 'xlsx', type: 'array' })); } catch (e) { reject(e); } return; }
+            var id = ++__wbSeq;
+            __wbWait[id] = { resolve: resolve, reject: reject, wb: wb };
+            try { w.postMessage({ id: id, wb: wb }); }
+            catch (e) {
+                delete __wbWait[id];
+                try { resolve(XLSX.write(wb, { bookType: 'xlsx', type: 'array' })); } catch (e2) { reject(e2); }
+            }
+        });
+    }
+
     /**
      * 学生名册标准表头定义
      * key  -> 学生对象字段名
@@ -345,7 +420,7 @@
      * @param {string} fileName 文件名（可选，默认 学生名册_日期.xlsx）
      * @returns {Promise<boolean>}
      */
-    function exportAllStudents(students, grades, classes, fileName) {
+    async function exportAllStudents(students, grades, classes, fileName) {
         if (!XLSX) { console.error('[ExcelExport] 未检测到 xlsx 库'); return Promise.resolve(false); }
         var rows = buildStudentRows(students || [], grades || [], classes || []);
         var aoa = rowsToAOA(rows, STUDENT_HEADERS);
@@ -359,7 +434,7 @@
 
         fileName = fileName || makeFileName('', '学生名册', '导出');
         // bookType=xlsx 默认 UTF-8，中文不会乱码
-        var wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+        var wbout = await writeWbAsync(wb);
         var blob = new Blob([wbout], { type: 'application/octet-stream' });
         return global.SJ.FileSaver.save(blob, fileName);
     }
@@ -378,7 +453,7 @@
      * @param {string} fileName 文件名（可选）
      * @returns {Promise<boolean>}
      */
-    function exportStudentsByFilter(students, grades, classes, filter, fileName) {
+    async function exportStudentsByFilter(students, grades, classes, filter, fileName) {
         if (!XLSX) { console.error('[ExcelExport] 未检测到 xlsx 库'); return Promise.resolve(false); }
         filter = filter || {};
 
@@ -437,7 +512,7 @@
             }
         }
 
-        var wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+        var wbout = await writeWbAsync(wb);
         var blob = new Blob([wbout], { type: 'application/octet-stream' });
         return global.SJ.FileSaver.save(blob, fileName);
     }
@@ -612,12 +687,12 @@
         return ws;
     }
 
-    function exportTeachers(teachers, fileName, opts) {
+    async function exportTeachers(teachers, fileName, opts) {
         if (!XLSX) { console.error('[ExcelExport] 未检测到 xlsx 库'); return Promise.resolve(false); }
         var wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, buildTeacherRosterSheet(teachers, opts), '教职工名册');
         fileName = fileName || makeFileName('', '教职工名册', '导出');
-        var wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+        var wbout = await writeWbAsync(wb);
         var blob = new Blob([wbout], { type: 'application/octet-stream' });
         return global.SJ.FileSaver.save(blob, fileName);
     }
@@ -803,7 +878,7 @@
      * opts.resumesMap  { 教师id: [履历...] }
      * opts.fileName    文件名（默认 makeFileName 生成）
      */
-    function exportTeacherProfileExcel(teachersOrOpts, maybeOpts) {
+    async function exportTeacherProfileExcel(teachersOrOpts, maybeOpts) {
         if (!XLSX) {
             console.error('[ExcelExport] 未检测到 xlsx 库');
             return Promise.resolve(false);
@@ -1015,7 +1090,7 @@
                 });
             }
             var fileName = opts.fileName || makeFileName(opts.term || '', '教职工信息', mode === 'combined' ? '综合' : '分工作表');
-            var wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+            var wbout = await writeWbAsync(wb);
             return embedTeacherPhotos(wbout, photoEntries).then(function (output) {
                 var blob = new Blob([output], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
                 return global.SJ.FileSaver.save(blob, fileName);
@@ -1692,13 +1767,13 @@
     /**
      * 导出学生名册 Excel（仅一张名册表，不含学生详情）
      */
-    function exportStudentRoster(students, grades, classes, opts, fileName) {
+    async function exportStudentRoster(students, grades, classes, opts, fileName) {
         if (!XLSX) { console.error('[ExcelExport] 未检测到 xlsx 库'); return Promise.resolve(false); }
         var built = buildStudentRosterSheet(students, grades, classes, opts || {});
         var wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, built.ws, '学生名册');
         fileName = fileName || makeFileName('', '学生名册', '导出');
-        var wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+        var wbout = await writeWbAsync(wb);
         // 「类型」列（O 列）注入下拉选项，候选值 = 系统收费类型 SJ.Utils.FEE_TYPES
         var tTargets = {};
         tTargets['学生名册'] = built.typeRanges.map(function (rg) { return 'O' + (rg[0] + 1) + ':O' + (rg[1] + 1); });
@@ -1712,7 +1787,7 @@
      * opts.mode: 'roster_split'（默认，名册+详情） | 'roster_only'（只名册）
      * opts.scores 全部成绩记录（不传则读 SJ.KEYS.SCORES）
      */
-    function exportStudentProfileExcel(students, grades, classes, opts, fileName) {
+    async function exportStudentProfileExcel(students, grades, classes, opts, fileName) {
         if (!XLSX) { console.error('[ExcelExport] 未检测到 xlsx 库'); return Promise.resolve(false); }
         opts = opts || {};
         students = students || [];
@@ -1727,7 +1802,7 @@
         XLSX.utils.book_append_sheet(wb, built.ws, '学生名册');
         if (mode === 'roster_only') {
             fileName = fileName || makeFileName('', '学生名册', '（只导名册）');
-            var onlyOut = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+            var onlyOut = await writeWbAsync(wb);
             var onlyTargets = {};
             onlyTargets['学生名册'] = built.typeRanges.map(function (rg) { return 'O' + (rg[0] + 1) + ':O' + (rg[1] + 1); });
             return withTypeDropdown(onlyOut, { items: feeTypeLabels(), targets: onlyTargets }).then(function (blob) {
@@ -1892,7 +1967,7 @@
         });
 
         fileName = fileName || makeFileName('', '学生名册', '导出');
-        var wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+        var wbout = await writeWbAsync(wb);
         var tTargets = {};
         tTargets['学生名册'] = built.typeRanges.map(function (rg) { return 'O' + (rg[0] + 1) + ':O' + (rg[1] + 1); });
         return withTypeDropdown(wbout, { items: feeTypeLabels(), targets: tTargets })
@@ -1908,7 +1983,7 @@
      * 与 exportStudentRoster 互补：综合=单 sheet 全年级/全校；分工作表=每班一个 sheet
      * 导入时 importExcel 已自动遍历所有 sheet，sheet 名若为「年级+班级」会自动解析出年级/班级
      */
-    function exportStudentRosterByClass(students, grades, classes, opts, fileName) {
+    async function exportStudentRosterByClass(students, grades, classes, opts, fileName) {
         if (!XLSX) { console.error('[ExcelExport] 未检测到 xlsx 库'); return Promise.resolve(false); }
         opts = opts || {};
         var COLS = ROSTER_STUDENT_HEADERS.length;
@@ -2183,7 +2258,7 @@
         });
 
         fileName = fileName || makeFileName('', '学生名册', '分班导出');
-        var wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+        var wbout = await writeWbAsync(wb);
         // 「类型」列（O 列）注入下拉选项，候选值 = 系统收费类型 SJ.Utils.FEE_TYPES
         return withTypeDropdown(wbout, { items: feeTypeLabels(), targets: sheetTargets }).then(function (blob) {
             return global.SJ.FileSaver.save(blob, fileName);
@@ -2199,7 +2274,7 @@
      * @param {string} sheetName
      * @param {string} fileName
      */
-    function exportCustom(headers, rows, sheetName, fileName) {
+    async function exportCustom(headers, rows, sheetName, fileName) {
         if (!XLSX) { console.error('[ExcelExport] 未检测到 xlsx 库'); return Promise.resolve(false); }
         var h = headers || [];
         var aoa = rowsToAOA(rows || [], h);
@@ -2210,7 +2285,7 @@
         var wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, sanitizeSheetName(sheetName || 'Sheet1'));
         fileName = fileName || makeFileName('', '导出数据', '导出');
-        var wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+        var wbout = await writeWbAsync(wb);
         var blob = new Blob([wbout], { type: 'application/octet-stream' });
         return global.SJ.FileSaver.save(blob, fileName);
     }
@@ -2934,11 +3009,11 @@
      * 统一保存工作簿：桌面版走「数据中心归档 + 导出完成弹窗」，浏览器环境才退回下载。
      * 直接 XLSX.writeFile 在 Electron 里等同浏览器下载，文件跑到“下载”文件夹，不归档也没有后续弹窗。
      */
-    function saveWorkbook(wb, fileName) {
+    async function saveWorkbook(wb, fileName) {
         var name = String(fileName || '导出.xlsx');
         try {
             if (global.NativeBridge && typeof global.NativeBridge.saveExport === 'function') {
-                var buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+                var buf = await writeWbAsync(wb);
                 var mk = global.__SJ_MODULE_KEY__ ||
                     (String(location.pathname || '').split('/').pop() || '').replace(/\.html?$/i, '') || '台账管理';
                 return Promise.resolve(global.NativeBridge.saveExport(name, buf, mk)).then(function (savedPath) {
@@ -2996,5 +3071,25 @@
         appendFooterRows: appendFooterRows,
         saveWorkbook: saveWorkbook
     };
+
+
+    /* [SJ_PERF3] 导出入口统一显示"正在生成 Excel"临时浮层（fixed 定位、结束即移除，不改动页面任何布局） */
+    (function () {
+        var api = global.ExcelExport;
+        ['exportAllStudents', 'exportStudentsByFilter', 'exportTeachers', 'exportTeacherProfileExcel',
+         'exportStudentRoster', 'exportStudentProfileExcel', 'exportStudentRosterByClass', 'exportCustom',
+         'exportMoralTable', 'exportMealFeeTable', 'exportTitledTable', 'exportTitledSheets'].forEach(function (n) {
+            var fn = api[n];
+            if (typeof fn !== 'function') return;
+            api[n] = function () {
+                var r = fn.apply(this, arguments);
+                if (r && typeof r.then === 'function') {
+                    __busyAdd();
+                    r.then(function () { __busyDone(); }, function () { __busyDone(); });
+                }
+                return r;
+            };
+        });
+    })();
 
 })(window);

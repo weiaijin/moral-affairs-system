@@ -796,7 +796,7 @@ try{r.style.setProperty('color-scheme',t==='light'?'light':'dark')}catch(e){}
 <script src="../assets/js/import-hub.js"></script>
 <script src="../assets/js/sj-datepicker.js?v=20261204n"></script>
 <script src="../assets/js/layout.js?v=20261213c"></script>
-<script src="../assets/js/data-package.js"></script>
+<script src="../assets/js/data-package.js?v=20261223"></script>
 <!-- xlsx-js-style（Excel 导出，与名册页共用同一套库）-->
 <script src="../assets/lib/xlsx.bundle.js"></script>
 <script src="../assets/lib/jszip.min.js"></script>
@@ -3636,7 +3636,7 @@ SJ.onReady(function () {
                 '<div><input type="date" class="form-control" id="stDate" data-no-sjdp="1" value="' + esc(statusState.date) + '" title="日期（决定星期几的课表）"></div>' +
                 '<div><select class="form-select" id="stPeriod" title="节次">' + pOpt + '</select></div>' +
                 '<div class="st-actions">' +
-                  '<button class="btn btn-outline-primary btn-sm" id="stExportBtn" title="导出全部数据为 JSON 文件，可在独立系统导入">导出数据</button>' +
+                  '<button class="btn btn-outline-primary btn-sm" id="stExportBtn" title="导出全部数据为 JSON 文件，可在子系统导入">导出数据</button>' +
                   '<button class="btn btn-outline-primary btn-sm" id="stRoutineBtn" title="调整学校一天的作息时间">设置作息时间</button>' +
                   '<button class="btn btn-outline-primary btn-sm" id="stRefresh">刷新</button>' +
                   '<button class="btn btn-outline-primary btn-sm" id="stFullscreen" title="全屏预览大屏(按 Esc 或再次点击退出)">全屏预览</button>' +

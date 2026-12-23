@@ -1302,7 +1302,7 @@ SJ.onReady(function () {
             '<col><col><col><col><col><col><col><col><col><col>' +
             '</colgroup>' +
             '<thead>' +
-            '<tr class="moral-title-row"><td colspan="10">榮玲康胶队中小学 重大处置预警 · 面临留校察看 / 退宿处理 / 开除学籍处分 / 撤销走读资格的学生（' + list.length + ' 人）</td></tr>' +
+            '<tr class="moral-title-row"><td colspan="10">重大处置预警（学生，共 ' + list.length + ' 人）</td></tr>' +
             '<tr><th>序号</th><th>学籍号</th><th>学生姓名</th><th>年级</th><th>班级</th><th>有效分</th><th>面临处置</th><th>判定依据</th><th>状态</th><th class="cell-actions">操作</th></tr>' +
             '</thead><tbody>';
         list.forEach(function (it, idx) {
@@ -5655,7 +5655,7 @@ function tdhScoreChapters(items) {
     });
 
     // ========== 教职工管理（政教管理·教职工视图）==========
-    var tdhState = { search: '', editingId: '', teacherId: '', mode: 'record', view: 'form', headType: 'blue', sealType: 'blue', photoData: '', photoIsDir: false, month: '' };
+    var tdhState = { search: '', editingId: '', teacherId: '', mode: 'record', view: 'form', headType: 'blue', sealType: 'blue', photoData: '', photoIsDir: false, month: '', dangerView: false };
 
     // 当前学期月份（第一学期 9-1，第二学期 3-7）
     function tdhTermMonths() {
@@ -5674,6 +5674,7 @@ function tdhScoreChapters(items) {
     function renderTeacherView() {
         var $v = $('#moral-teacher-view');
         if (!$v.length) return;
+        if (tdhState.dangerView) { renderTdhDangerTable(); return; }
         var teachers = tdhTeachers().slice().sort(SJ.Utils.compareStaff);
         var recs = tdhRecords();
         // 按月查看：月份不正时自动校正（当前月在学期内则取当前月，否则取学期首月）
@@ -5705,6 +5706,7 @@ function tdhScoreChapters(items) {
               '</div>' +
               '<div class="btn-group-action">' +
                 '<button class="btn btn-primary btn-sm" id="tdh-add-record">违纪处置登记</button>' +
+                '<button class="btn btn-outline-danger btn-sm" id="tdh-btn-danger-view" title="重大处置预警：列出学期总分低于 60 分的教职工；再点一下返回处置表"><i class="bi bi-exclamation-triangle-fill"></i> 重大处置预警 <span class="tb-badge" id="tdh-badge-danger">0</span></button>' +
                 '<button class="btn btn-outline-secondary btn-sm" id="tdh-btn-import" title="导入Excel：按工号（或姓名）匹配教职工，写入违纪处置记录"><i class="bi bi-upload"></i><span class="btn-lbl"> 导入Excel</span></button>' +
                 '<button class="btn btn-outline-primary btn-sm" id="tdh-btn-export" title="导出Excel：汇总表 + 处置明细表 + 教职工加扣分明细"><i class="bi bi-file-earmark-excel"></i><span class="btn-lbl"> 导出Excel</span></button>' +
                 '<button class="btn btn-outline-secondary btn-sm" id="tdh-export-all" title="把当前学期全部教职工违纪处置登记表一次性导出为一个 Word（每条记录一页）"><i class="bi bi-file-earmark-word"></i><span class="btn-lbl"> 导出全部Word</span></button>' +
@@ -5771,7 +5773,116 @@ function tdhScoreChapters(items) {
         });
         html += '</tbody></table></div></div>';
         $v.html(html);
+        $('#tdh-badge-danger').text(tdhDangerList().length);
         // 教职工视图工具栏重建后立即同步打标，避免切换月份时按钮组短暂消失
+        try { if (window.UI && UI.normalizeToolbar) UI.normalizeToolbar($v[0] || document); } catch (e) { }
+    }
+
+    // ===== 教职工重大处置预警：学期总分 < 60 列入 =====
+    function tdhCurMonth() {
+        var termMonths = tdhTermMonths();
+        var curM = parseInt(tdhState.month, 10);
+        if (termMonths.indexOf(curM) < 0) {
+            var nowM = new Date().getMonth() + 1;
+            curM = termMonths.indexOf(nowM) >= 0 ? nowM : termMonths[0];
+        }
+        return curM;
+    }
+    function tdhDangerTier(total) {
+        if (total < 55) return '停职反省档';
+        if (total < 65) return '警告档';
+        return '';
+    }
+    function tdhDangerList() {
+        var curM = tdhCurMonth();
+        var list = [];
+        tdhTeachers().forEach(function (t) {
+            if (!t || !t.id) return;
+            var cum = tdhCalcCum(t.id, curM);
+            if (cum.total >= 60) return;
+            var rs = tdhRecords().filter(function (r) {
+                return String(r.teacherId) === String(t.id) &&
+                    parseInt(String(r.violationDate || '').slice(5, 7), 10) === curM;
+            });
+            var measures = [];
+            rs.forEach(function (r) {
+                var m = tdhMeasureSummary(r);
+                if (m && measures.indexOf(m) < 0) measures.push(m);
+            });
+            var detail = rs.slice().sort(function (a, b) {
+                return String(a.violationDate || '').localeCompare(String(b.violationDate || ''));
+            }).map(function (r) {
+                var p = Number(r.points) || 0;
+                var s = String(r.violationDate || '').slice(5) + ' ' + (tdhMeasureSummary(r) || r.violationFacts || '违纪处置');
+                if (p) s += '（' + (p > 0 ? '+' : '-') + Math.abs(p) + '）';
+                return s;
+            }).join('；');
+            list.push({
+                teacherId: t.id, name: t.name || '', no: t.teacherNo || '',
+                position: t.position || '', cat: SJ.Utils.staffCatName(t),
+                deduct: cum.deduct, add: cum.add, total: cum.total,
+                measures: measures.join('、'), detail: detail
+            });
+        });
+        list.sort(function (a, b) { return a.total - b.total; });
+        return list;
+    }
+    function renderTdhDangerTable() {
+        var $v = $('#moral-teacher-view');
+        var curM = tdhCurMonth();
+        var termMonths = tdhTermMonths();
+        var monthTabs = '<span class="toolbar-label">按月查看：</span>';
+        termMonths.forEach(function (m) {
+            monthTabs += '<button type="button" class="btn btn-sm ' + (curM === m ? 'btn-primary' : 'btn-outline-primary') + ' tdh-month-tab" data-m="' + m + '">' + m + '月</button>';
+        });
+        var all = tdhDangerList();
+        var list = all.slice();
+        var kw = $.trim(tdhState.search);
+        if (kw) list = list.filter(function (it) {
+            return (it.name || '').indexOf(kw) >= 0 || (it.no || '').indexOf(kw) >= 0 ||
+                String(it.cat || '').indexOf(kw) >= 0;
+        });
+        var badge = all.length;
+        var html = '<div class="panel">' +
+            '<div class="panel-toolbar">' +
+              '<div class="search-box">' + monthTabs +
+                '<input type="text" class="form-control form-control-sm" id="tdh-search" placeholder="搜索姓名 / 工号 / 任教类别" value="' + esc(kw) + '" style="width:240px;">' +
+              '</div>' +
+              '<div class="btn-group-action">' +
+                '<button class="btn btn-danger btn-sm" id="tdh-btn-danger-view" title="重大处置预警：列出学期总分低于 60 分的教职工；再点一下返回处置表"><i class="bi bi-exclamation-triangle-fill"></i> 重大处置预警 <span class="tb-badge' + (badge ? '' : ' is-zero') + '">' + badge + '</span></button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="table-card">' +
+              '<table class="data-table">' +
+                '<thead><tr>' +
+                  '<th style="width:56px;">序号</th><th style="width:110px;">工号</th><th style="width:110px;">姓名</th>' +
+                  '<th style="width:130px;">职务</th><th style="width:110px;">任教类别</th>' +
+                  '<th style="width:64px;">累扣</th><th style="width:64px;">累加</th><th style="width:64px;">总分</th>' +
+                  '<th>处置措施</th><th>判定依据</th>' +
+                  '<th class="cell-actions" style="width:90px;">操作</th>' +
+                '</tr></thead><tbody>';
+        if (!list.length) {
+            html += '<tr><td colspan="11" style="text-align:center;padding:24px;color:var(--ds-text-3);">当前范围内没有学期总分低于 60 分的教职工</td></tr>';
+        }
+        list.forEach(function (it, i) {
+            var tier = tdhDangerTier(it.total);
+            var reason = '学期总分 ' + it.total + ' 分（<60）' + (tier ? '，处于' + tier : '') + '，已列入重大处置预警';
+            html += '<tr>' +
+              '<td class="tdh-num">' + (i + 1) + '</td>' +
+              '<td>' + esc(it.no || '—') + '</td>' +
+              '<td class="tdh-name"><span class="tdh-name-cell" data-id="' + esc(it.teacherId) + '" title="点击编辑该教职工 ' + curM + ' 月违纪处置">' + esc(it.name || '—') + '</span></td>' +
+              '<td>' + esc(it.position || '—') + '</td>' +
+              '<td>' + esc(it.cat || '—') + '</td>' +
+              '<td class="v-danger fw-semibold">' + it.deduct + '</td>' +
+              '<td class="v-ok fw-semibold">' + it.add + '</td>' +
+              '<td class="total-col fw-semibold v-danger">' + it.total + '</td>' +
+              '<td class="text-left fs-xs detail-cell" title="' + esc(it.measures) + '">' + (it.measures ? esc(it.measures) : '<span class="text-muted">—</span>') + '</td>' +
+              '<td class="text-left fs-xs detail-cell" title="' + esc(reason) + '">' + esc(reason) + '</td>' +
+              '<td class="cell-actions"><button class="btn btn-sm btn-outline-danger tdh-record" data-id="' + esc(it.teacherId) + '" title="登记该教职工违纪处置">登记</button></td>' +
+            '</tr>';
+        });
+        html += '</tbody></table></div></div>';
+        $v.html(html);
         try { if (window.UI && UI.normalizeToolbar) UI.normalizeToolbar($v[0] || document); } catch (e) { }
     }
 
@@ -6022,8 +6133,8 @@ var TDH_SCORE_KEY = 'teacher_salary_score_records';
           '</div>';
         var addItems = TDH_SCORE_ITEMS.filter(function (it) { return it.s > 0; });
         var deductItems = TDH_SCORE_ITEMS.filter(function (it) { return it.s < 0; });
-        var addHtml = '<h6 class="rule-h6 rule-h6-ok">加分细则（点击勾选，加钱项）</h6>' + tdhScoreChapterHtml(addItems);
-        var deductHtml = '<h6 class="rule-h6 rule-h6-danger">扣分细则（点击勾选，减钱项）</h6>' + tdhScoreChapterHtml(deductItems);
+        var addHtml = '<h6 class="rule-h6 rule-h6-ok">加分细则（点击勾选，加分项）</h6>' + tdhScoreChapterHtml(addItems);
+        var deductHtml = '<h6 class="rule-h6 rule-h6-danger">扣分细则（点击勾选，减分项）</h6>' + tdhScoreChapterHtml(deductItems);
         html += '<div class="rule-cols"><div>' + addHtml + '</div><div class="col-deduct">' + deductHtml + '</div></div>';
         $('#tdhScoreDrawerBody').html(html);
         tdhUpdateScoreTotal();
@@ -7186,6 +7297,10 @@ $(document).on('change', '#tdhScoreDrawerBody input[type="checkbox"][data-tcode]
     }
     $content.on('click', '.tdh-name-cell', function () { tdhOpenScore($(this).attr('data-id')); });
     $content.on('click', '.tdh-record', function () { tdhOpenForTeacher($(this).attr('data-id')); });
+    $content.on('click', '#tdh-btn-danger-view', function () {
+        tdhState.dangerView = !tdhState.dangerView;
+        renderTeacherView();
+    });
     $content.on('click', '#tdh-add-record', function () {
         tdhState.mode = 'record'; tdhState.photoData = ''; tdhState.photoIsDir = false;
         tdhState.headType = 'blue'; tdhState.sealType = 'blue';
@@ -7356,6 +7471,13 @@ $(document).on('change', '#tdhScoreDrawerBody input[type="checkbox"][data-tcode]
     try {
         if (repairMoralCacheIfNeeded()) console.info('[repair] 已按加减分明细重新归位扣分/加分');
     } catch (repErr) { console.error('[repair]', repErr); }
+    // 首页预警卡跳转：?view=stu 学生重大预警 / ?view=tea 教职工重大预警
+    try {
+        var _qv = new URLSearchParams(location.search);
+        var _v = _qv.get('view');
+        if (_v === 'stu') { state.tab = 'student'; state.dangerView = true; }
+        else if (_v === 'tea') { state.tab = 'teacher'; tdhState.dangerView = true; }
+    } catch (e) { }
     renderSkeleton();
     renderTable();
 });

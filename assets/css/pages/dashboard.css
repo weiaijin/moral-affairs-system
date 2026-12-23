@@ -31,9 +31,9 @@
 .mg-banner-empty-a{display:flex;gap:8px;margin-top:4px}
 
 .mg-dash-stats{margin-bottom:4px}
-.mg-stat{height:100%;display:flex;align-items:center;gap:14px;padding:18px;border:1px solid var(--ds-line);border-radius:var(--ds-r-3);background:var(--ds-bg-elev-1)}
-.mg-stat > i{font-size:26px;color:var(--ds-accent-text)}
-.mg-stat strong{display:block;font-size:var(--ds-fs-2xl);line-height:1.1;color:var(--ds-text)}
+.mg-stat{height:100%;display:flex;align-items:center;gap:12px;padding:14px 16px;border:1px solid var(--ds-line);border-radius:var(--ds-r-3);background:var(--ds-bg-elev-1)}
+.mg-stat > i{font-size:22px;color:var(--ds-accent-text)}
+.mg-stat strong{display:block;font-size:var(--ds-fs-xl);line-height:1.1;color:var(--ds-text)}
 .mg-stat span{display:block;margin-top:4px;font-size:var(--ds-fs-xs);color:var(--ds-text-3)}
 .mg-module{height:100%;display:flex;align-items:flex-start;gap:14px;padding:18px;border:1px solid var(--ds-line);border-radius:var(--ds-r-3);background:var(--ds-bg-elev-1);text-decoration:none;color:inherit;transition:border-color .18s,transform .18s,box-shadow .18s}
 .mg-module:hover{border-color:var(--ds-accent);transform:translateY(-2px);box-shadow:var(--ds-shadow-2);text-decoration:none;color:inherit}
@@ -43,3 +43,10 @@
 .mg-module-text small{font-size:var(--ds-fs-xs);line-height:1.55;color:var(--ds-text-3)}
 .mg-module-arrow{margin-left:auto;color:var(--ds-text-3);font-size:14px}
 @media (max-width:768px){.mg-banner{height:180px}.mg-module-icon{width:36px;height:36px}}
+
+/* 可点击统计卡 / 预警强调卡 */
+.mg-stat-link{text-decoration:none;color:inherit;display:flex;align-items:center;gap:14px;padding:18px;border:1px solid var(--ds-line);border-radius:var(--ds-r-3);background:var(--ds-bg-elev-1);transition:border-color .18s,transform .18s,box-shadow .18s}
+.mg-stat-link:hover{border-color:var(--ds-accent);transform:translateY(-2px);box-shadow:var(--ds-shadow-2);text-decoration:none;color:inherit}
+.mg-stat.is-warn,.mg-stat-link.is-warn{border-color:color-mix(in srgb,var(--ds-danger) 35%,var(--ds-line))}
+.mg-stat.is-warn > i,.mg-stat-link.is-warn > i{color:var(--ds-danger)}
+.mg-stat.is-warn strong,.mg-stat-link.is-warn strong{color:var(--ds-danger)}

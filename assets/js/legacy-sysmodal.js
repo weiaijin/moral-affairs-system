@@ -25,89 +25,162 @@
         + '.sjsys-tip{color:var(--ds-text-3,#788494);font-size:12px;margin-bottom:8px;}.sjsys-empty{color:var(--ds-text-3,#96a0af);padding:24px;text-align:center;}';
     var TITLES = { about: '关于应用', settings: '数据中心设置', restore: '数据恢复' };
 
-    // ===== 版本与 GitHub 更新检查 =====
-    // TODO: 把 repo 替换为你的 GitHub 仓库（owner/name），例如 'yourname/zhengjiao-system'
-    // 公开仓库 token 留空即可；私有仓库需填一个有 repo 权限的个人访问令牌
-    var UPDATE_CFG = { repo: 'weiaijin/moral-affairs-system', token: '' };
+    // ===== 应用内更新（主进程负责检查/下载/安装，面板只做展示与交互） =====
     function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
         });
     }
-    function parseVer(v) {
-        return String(v || '').replace(/^v/i, '').trim().split(/[.\-+]/).map(function (n) { return parseInt(n, 10) || 0; });
+    function fmtSize(n) {
+        n = Number(n) || 0;
+        if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+        if (n >= 1024) return (n / 1024).toFixed(1) + ' KB';
+        return n + ' B';
     }
-    // 返回 >0 表示 a 更新，<0 表示 b 更新，0 相同
-    function cmpVer(a, b) {
-        var x = parseVer(a), y = parseVer(b);
-        for (var i = 0; i < Math.max(x.length, y.length); i++) {
-            if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
-        }
-        return 0;
+    var upd = { state: 'idle', percent: 0, received: 0, total: 0, path: '', latest: '', notes: '', assetUrl: '', assetName: '', size: 0, panel: null, trayBar: null };
+
+    function updateEls() {
+        if (!upd.panel) return null;
+        return {
+            status: upd.panel.querySelector('#ud-status'),
+            note: upd.panel.querySelector('#ud-note'),
+            progress: upd.panel.querySelector('#ud-progress'),
+            bar: upd.panel.querySelector('#ud-bar'),
+            percent: upd.panel.querySelector('#ud-percent'),
+            size: upd.panel.querySelector('#ud-size'),
+            action: upd.panel.querySelector('#ud-action')
+        };
     }
-    function releaseDownloadUrl(rel) {
-        if (rel && rel.assets && rel.assets.length) {
-            for (var i = 0; i < rel.assets.length; i++) {
-                if (rel.assets[i].browser_download_url) return rel.assets[i].browser_download_url;
-            }
-        }
-        return (rel && rel.html_url) || '';
+    function btnIn(container, text, pri, fn) {
+        var b = document.createElement('button');
+        b.className = 'sjsys-btn' + (pri ? ' pri' : '');
+        b.textContent = text;
+        b.onclick = fn;
+        container.appendChild(b);
+        return b;
     }
-    // 检查更新：statusEl 状态行，noteEl 更新说明区，actionEl 下载按钮容器
-    function checkUpdate(statusEl, noteEl, actionEl) {
-        var cur = B.appVersion ? B.appVersion() : '1.0.0';
-        actionEl.innerHTML = '';
-        if (!UPDATE_CFG.repo || UPDATE_CFG.repo === 'OWNER/REPO') {
-            statusEl.textContent = '尚未配置更新仓库';
-            noteEl.textContent = '请在 legacy-sysmodal.js 的 UPDATE_CFG.repo 填写 GitHub 仓库（owner/name）后再检查。';
-            return;
+    function renderUpdate() {
+        var el = updateEls(); if (!el) return;
+        el.action.innerHTML = '';
+        if (upd.state === 'checking') {
+            el.status.textContent = '正在检查更新…';
+            el.note.textContent = '';
+            el.progress.style.display = 'none';
+        } else if (upd.state === 'latest') {
+            el.status.textContent = '当前已是最新版本（v' + esc(upd.latest || (B.appVersion ? B.appVersion() : '1.0.0')) + '）';
+            el.note.textContent = '';
+            el.progress.style.display = 'none';
+        } else if (upd.state === 'available') {
+            el.status.innerHTML = '发现新版本 <b>v' + esc(upd.latest) + '</b>（当前 v' + esc(B.appVersion ? B.appVersion() : '1.0.0') + '）';
+            el.note.textContent = upd.notes ? '更新说明：' + upd.notes : '暂无更新说明。';
+            el.progress.style.display = 'none';
+            btnIn(el.action, '后台下载', false, closeUpdatePanel);
+            btnIn(el.action, '开始更新', true, startDownload);
+        } else if (upd.state === 'downloading') {
+            el.status.textContent = '正在下载更新包…';
+            el.note.textContent = upd.latest ? '新版本 v' + esc(upd.latest) : '';
+            el.progress.style.display = 'block';
+            el.bar.style.width = upd.percent + '%';
+            el.percent.textContent = upd.percent + '%';
+            el.size.textContent = fmtSize(upd.received) + ' / ' + (upd.total ? fmtSize(upd.total) : '未知大小');
+            btnIn(el.action, '后台下载', false, closeUpdatePanel);
+        } else if (upd.state === 'ready') {
+            el.status.innerHTML = '更新包已就绪 <b>v' + esc(upd.latest) + '</b>';
+            el.note.textContent = '退出当前程序后将运行安装器覆盖安装，本机数据与账号会保留。';
+            el.progress.style.display = 'block';
+            el.bar.style.width = '100%';
+            el.percent.textContent = '100%';
+            el.size.textContent = fmtSize(upd.size);
+            btnIn(el.action, '立即更新', true, applyNow);
+        } else if (upd.state === 'error') {
+            el.status.textContent = '更新失败：' + esc(upd.error || '网络或仓库不可达');
+            el.note.textContent = '';
+            el.progress.style.display = 'none';
+            btnIn(el.action, '重试', true, checkForUpdate);
         }
-        statusEl.textContent = '正在检查更新…';
-        noteEl.textContent = '';
-        var api = 'https://api.github.com/repos/' + UPDATE_CFG.repo + '/releases/latest';
-        var headers = UPDATE_CFG.token ? { Authorization: 'token ' + UPDATE_CFG.token } : null;
-        B.httpGet(api, 8000, headers).then(function (txt) {
-            var rel;
-            try { rel = JSON.parse(txt); } catch (e) { throw new Error('解析失败'); }
-            if (!rel || !rel.tag_name) throw new Error('暂无发布版本');
-            if (cmpVer(rel.tag_name, cur) > 0) {
-                statusEl.innerHTML = '发现新版本 <b>v' + esc(rel.tag_name) + '</b>（当前 v' + esc(cur) + '）';
-                var note = String(rel.body || '').trim();
-                noteEl.textContent = note ? '更新说明：' + note : '暂无更新说明。';
-                var url = releaseDownloadUrl(rel);
-                if (url) {
-                    var b = document.createElement('button');
-                    b.className = 'sjsys-btn pri'; b.textContent = '前往下载';
-                    b.onclick = function () { if (B.openExternal) B.openExternal(url); };
-                    actionEl.appendChild(b);
-                }
-            } else {
-                statusEl.textContent = '当前已是最新版本（v' + cur + '）';
-            }
-        }).catch(function () {
-            statusEl.textContent = '检查更新失败：网络或仓库地址不可达';
-        });
+        renderTrayBar();
+    }
+    function checkForUpdate() {
+        upd.state = 'checking'; renderUpdate();
+        if (!B.checkUpdate) { upd.state = 'error'; upd.error = '当前版本不支持应用内更新'; renderUpdate(); return; }
+        B.checkUpdate().then(function (r) {
+            if (!r || !r.ok) { upd.state = 'error'; upd.error = (r && r.msg) || '检查更新失败'; renderUpdate(); return; }
+            upd.latest = r.latest; upd.notes = r.notes; upd.assetUrl = r.assetUrl; upd.assetName = r.assetName; upd.size = r.size;
+            upd.state = r.hasUpdate ? 'available' : 'latest';
+            renderUpdate();
+        }).catch(function (e) { upd.state = 'error'; upd.error = String(e && e.message || e); renderUpdate(); });
+    }
+    function startDownload() {
+        if (!upd.assetUrl) return;
+        upd.state = 'downloading'; renderUpdate();
+        B.downloadUpdate(upd.assetUrl, upd.assetName).then(function (r) {
+            if (r && r.ok) { upd.state = 'ready'; upd.path = r.path; }
+            else { upd.state = 'error'; upd.error = (r && r.msg) || '下载失败'; }
+            renderUpdate();
+        }).catch(function (e) { upd.state = 'error'; upd.error = String(e && e.message || e); renderUpdate(); });
+    }
+    function applyNow() { if (B.applyUpdate) B.applyUpdate(); }
+
+    // 右下角悬浮条：面板隐藏后后台继续下载，点击重新打开面板
+    function renderTrayBar() {
+        var show = (upd.state === 'downloading' || upd.state === 'ready');
+        if (!show) { if (upd.trayBar && upd.trayBar.parentNode) upd.trayBar.parentNode.removeChild(upd.trayBar); upd.trayBar = null; return; }
+        if (!upd.trayBar) {
+            var t = document.createElement('div');
+            t.id = 'ud-traybar';
+            t.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:2147483002;background:var(--ds-bg-elev-1,#141821);border:1px solid var(--ds-line-2,#333c4a);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.45);padding:12px 14px;min-width:230px;cursor:pointer;font-family:"Microsoft YaHei",sans-serif;';
+            t.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><b style="font-size:13px;color:var(--ds-text,#e6ecf3);">应用更新</b><span id="ud-tp" style="font-size:12px;color:var(--ds-accent,#4f9cf0);"></span></div><div style="height:6px;border-radius:3px;background:var(--ds-line-2,#2a3340);overflow:hidden;"><div id="ud-tbar" style="height:100%;width:0;background:var(--ds-accent,#2f6fbb);border-radius:3px;"></div></div><div id="ud-tsize" style="margin-top:6px;font-size:11px;color:var(--ds-text-3,#96a0af);"></div>';
+            t.onclick = openUpdateDialog;
+            document.body.appendChild(t);
+            upd.trayBar = t;
+        }
+        var tp = upd.trayBar.querySelector('#ud-tp'), tb = upd.trayBar.querySelector('#ud-tbar'), ts = upd.trayBar.querySelector('#ud-tsize');
+        if (upd.state === 'ready') { tp.textContent = '已就绪'; tb.style.width = '100%'; ts.textContent = '点击打开并立即更新'; }
+        else { tp.textContent = upd.percent + '%'; tb.style.width = upd.percent + '%'; ts.textContent = fmtSize(upd.received) + ' / ' + (upd.total ? fmtSize(upd.total) : '未知大小'); }
     }
 
-    // 独立的「检查更新」小弹窗：检查中 / 结果 / 下载按钮都在这个弹窗里
     function openUpdateDialog() {
+        if (upd.panel && upd.panel.parentNode) return;
         var m = document.createElement('div');
-        m.className = 'sjsys-mask';
-        m.style.zIndex = '2147483001';
+        m.className = 'sjsys-mask'; m.style.zIndex = '2147483001';
         m.innerHTML = '<div class="sjsys-card" style="width:430px;height:auto;max-height:72vh;">'
             + '<div class="sjsys-bar"><span>检查更新</span><button type="button" id="ud-x">✕</button></div>'
             + '<div class="sjsys-body">'
             + '<div class="sjsys-row"><b>更新检查</b><span id="ud-status">正在检查更新…</span></div>'
             + '<div class="sjsys-muted" id="ud-note" style="margin-bottom:8px;line-height:1.8;"></div>'
-            + '<div id="ud-action" style="margin-bottom:6px;"></div>'
+            + '<div id="ud-progress" style="display:none;margin-bottom:10px;"><div style="height:8px;border-radius:4px;background:var(--ds-line-2,#e8edf4);overflow:hidden;"><div id="ud-bar" style="height:100%;width:0;background:var(--ds-accent,#2f6fbb);border-radius:4px;"></div></div><div style="display:flex;justify-content:space-between;margin-top:6px;font-size:12px;color:var(--ds-text-3,#788494);"><span id="ud-percent">0%</span><span id="ud-size"></span></div></div>'
             + '</div>'
-            + '<div class="sjsys-foot"><button class="sjsys-btn pri" id="ud-close">关闭</button></div></div>';
+            +'<div class="sjsys-foot"><div id="ud-action" style="display:flex;gap:10px;"></div><button class="sjsys-btn pri" id="ud-close">关闭</button></div></div>';
         document.body.appendChild(m);
-        var closeUd = function () { if (m.parentNode) m.parentNode.removeChild(m); };
+        upd.panel = m;
+        var closeUd = function () { closeUpdatePanel(); };
         m.querySelector('#ud-x').onclick = closeUd;
         m.querySelector('#ud-close').onclick = closeUd;
         m.addEventListener('click', function (e) { if (e.target === m) closeUd(); });
-        checkUpdate(m.querySelector('#ud-status'), m.querySelector('#ud-note'), m.querySelector('#ud-action'));
+        if (B.onUpdateProgress) B.onUpdateProgress(function (p) {
+            if (!p) return;
+            upd.state = p.state; upd.percent = p.percent || 0; upd.received = p.received || 0; upd.total = p.total || 0; upd.path = p.path || upd.path;
+            renderUpdate();
+        });
+        if (B.updateState) B.updateState().then(function (st) {
+            if (st && (st.state === 'downloading' || st.state === 'ready')) {
+                upd.state = st.state; upd.percent = st.percent; upd.received = st.received; upd.total = st.total; upd.path = st.path;
+                renderUpdate();
+            } else {
+                checkForUpdate();
+            }
+        }).catch(checkForUpdate);
+    }
+
+    function closeUpdatePanel() {
+        if (upd.panel && upd.panel.parentNode) upd.panel.parentNode.removeChild(upd.panel);
+        upd.panel = null;
+        if (upd.state !== 'downloading' && upd.state !== 'ready') {
+            if (upd.trayBar && upd.trayBar.parentNode) upd.trayBar.parentNode.removeChild(upd.trayBar);
+            upd.trayBar = null;
+        } else {
+            renderTrayBar();
+        }
     }
 
     var mask = null, body = null, foot = null, barTitle = null;

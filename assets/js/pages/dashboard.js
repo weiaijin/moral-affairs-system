@@ -28,14 +28,152 @@ SJ.onReady(function () {
         return st === '退学' || st === '开除' || !!s.dropout;
     }
 
+    function termMonthList() {
+        var ft = term || (SJ.Utils && SJ.Utils.defaultTerm ? SJ.Utils.defaultTerm() : '');
+        return ft.indexOf('第一学期') >= 0 ? [9, 10, 11, 12, 1] : [3, 4, 5, 6, 7];
+    }
+    function monthOrder(m) { m = parseInt(m, 10); if (!m) return 0; return m >= 9 ? m - 8 : m + 4; }
+    function currentMonth() {
+        var ms = termMonthList(); var now = new Date().getMonth() + 1;
+        return ms.indexOf(now) >= 0 ? now : ms[0];
+    }
+
+    // 学生重大处置预警人数（口径同政教管理预警名单：四类处分预判＋已登记处置）
+    function studentDangerCount() {
+        try {
+            var recs = (SJ.Dao.list('sj_moral_records') || []).filter(function (r) { return r && r.term === term; });
+            var agg = {};
+            recs.forEach(function (r) {
+                if (!r.studentId) return;
+                var b = agg[r.studentId] || (agg[r.studentId] = { deduct: 0, dorm: 0, tardy: 0 });
+                (r.deductions || []).forEach(function (d) {
+                    var n = parseInt(d.count, 10) || 1;
+                    var sc = Math.abs(Number(d.score) || 0) * n;
+                    var code = String(d.code || ''), text = String(d.text || '');
+                    b.deduct += sc;
+                    if (code.indexOf('4.16') === 0 || code.indexOf('4.17') === 0) b.dorm += n;
+                    if (code === '1.6.2' || code === '2.8.1' || code === '4.15.1c' || code === '4.15.1f' || text.indexOf('迟到') >= 0) b.tardy += sc;
+                });
+            });
+            var seen = {};
+            var handles = (SJ.Dao.list('sj_discipline_handlings') || []).filter(function (h) { return h && h.term === term; });
+            handles.forEach(function (h) {
+                if (!h.studentId || !h.measures) return;
+                if (h.probation && h.probation.status === 'released') return;
+                var m = h.measures;
+                if (m.detention || m.dormExit || m.expel || m.expelAdvise || m.dayRevoke) seen[h.studentId] = 1;
+            });
+            var students = (SJ.Dao.list('sj_students') || []);
+            students.forEach(function (stu) {
+                if (!stu || !stu.id) return;
+                var b = agg[stu.id] || { deduct: 0, dorm: 0, tardy: 0 };
+                var valid = Math.round((100 - b.deduct) * 10) / 10;
+                var bv = String(stu.boarder == null ? '' : stu.boarder);
+                var isBoarder = (bv === '1' || bv === '4') || String(stu.liveInSchool || '') === '1' || String(stu.remark || '').indexOf('住校') >= 0;
+                var isDay = (bv === '0' || bv === '3');
+                var hit = false;
+                if (valid <= 0 || valid < 10) hit = true;
+                if (!(valid < 10) && b.deduct >= 60) hit = true;
+                if (isBoarder && b.deduct >= 70) hit = true;
+                if (isDay && b.tardy >= 50) hit = true;
+                if (hit) seen[stu.id] = 1;
+            });
+            return Object.keys(seen).length;
+        } catch (e) { return 0; }
+    }
+
+    // 教职工重大处置预警人数（学期总分 < 60，口径同政教管理预警名单）
+    function teacherDangerCount() {
+        try {
+            var curM = currentMonth(), lim = monthOrder(curM);
+            var recs = (SJ.Dao.list('sj_teacher_discipline_handlings') || []).filter(function (r) { return r && r.term === term && r.kind !== 'score'; });
+            var cum = {};
+            recs.forEach(function (r) {
+                if (!r.teacherId) return;
+                var mm = parseInt(String(r.violationDate || '').slice(5, 7), 10);
+                if (!mm || monthOrder(mm) > lim) return;
+                var p = Number(r.points) || 0;
+                var c = cum[r.teacherId] || (cum[r.teacherId] = { d: 0, a: 0 });
+                if (p < 0) c.d += -p; else c.a += p;
+            });
+            var teachers = (SJ.Dao.list('sj_teachers') || []);
+            var n = 0;
+            teachers.forEach(function (t) {
+                if (!t || !t.id) return;
+                var c = cum[t.id] || { d: 0, a: 0 };
+                var total = Math.round((100 - c.d + c.a) * 10) / 10;
+                if (total < 60) n++;
+            });
+            return n;
+        } catch (e) { return 0; }
+    }
+
+    // 宿舍管理数据（口径同宿舍管理页）
+    function dormStats() {
+        try {
+            var drop = {};
+            (SJ.Dao.list('sj_students') || []).forEach(function (s) { if (s && s.dropout) drop[s.id] = 1; });
+            var stays = (SJ.Dao.list('sj_dorm_stay_v1') || []).filter(function (x) { return x.term === term && !(x.studentId && drop[x.studentId]); });
+            var cfgs = (SJ.Dao.list('sj_dorm_room_cfg_v1') || []).filter(function (x) { return x.term === term; });
+            var arranged = stays.filter(function (x) { return x.roomNo; });
+            var inSeen = {}; arranged.forEach(function (x) { inSeen[x.studentId || x.id] = 1; });
+            var inCount = Object.keys(inSeen).length;
+            var capMap = {}, bedOcc = {};
+            cfgs.forEach(function (r) { var c = parseInt(r.capacity, 10); if (c >= 1) capMap[(r.building || '') + '||' + r.roomNo] = c; });
+            arranged.forEach(function (r) {
+                var k = (r.building || '') + '||' + r.roomNo; var n = parseInt(r.bedNo, 10);
+                if (!(n >= 1) || (capMap[k] && n > capMap[k])) return;
+                var b = bedOcc[k] || (bedOcc[k] = {}); b[n] = 1;
+            });
+            var totalBeds = 0, emptyBeds = 0;
+            Object.keys(capMap).forEach(function (k) {
+                var occ = bedOcc[k] ? Object.keys(bedOcc[k]).length : 0;
+                totalBeds += capMap[k]; emptyBeds += Math.max(capMap[k] - occ, 0);
+            });
+            var inIds = {}; arranged.forEach(function (r) { if (r.studentId) inIds[r.studentId] = 1; });
+            var pending = 0;
+            (SJ.Dao.list('sj_students') || []).forEach(function (s) {
+                if (!s || drop[s.id]) return;
+                var bv = String(s.boarder == null ? '' : s.boarder);
+                var isB = (bv === '1' || bv === '4') || String(s.liveInSchool || '') === '1';
+                if (isB && !inIds[s.id]) pending++;
+            });
+            var coSleep = 0;
+            Object.keys(capMap).forEach(function (k) {
+                var heads = [];
+                arranged.forEach(function (r) {
+                    if ((r.building || '') + '||' + r.roomNo !== k) return;
+                    var n = parseInt(r.bedNo, 10); if (!(n >= 1) || n > capMap[k]) return;
+                    heads.push(r.studentId || r.id);
+                });
+                var beds = bedOcc[k] || {};
+                coSleep += Math.max(heads.length - Object.keys(beds).length, 0);
+            });
+            return { inCount: inCount, totalBeds: totalBeds, emptyBeds: emptyBeds, pending: pending, coSleep: coSleep };
+        } catch (e) { return { inCount: 0, totalBeds: 0, emptyBeds: 0, pending: 0, coSleep: 0 }; }
+    }
+
+    // 值周安排统计
+    function weekDutyStats() {
+        try {
+            var rows = (SJ.Dao.list('sj_week_duty_v1') || []).filter(function (r) { return r.term === term; });
+            var weeks = {}; rows.forEach(function (r) { weeks[Number(r.week)] = 1; });
+            return { count: rows.length, weeks: Object.keys(weeks).length };
+        } catch (e) { return { count: 0, weeks: 0 }; }
+    }
+
     var term = '';
     try { term = SJ.Utils.getCurrentTerm(); } catch (e) {}
 
+    var dStat = dormStats();
+    var wStat = weekDutyStats();
     var stats = [
         { label: '在校学生', value: count('sj_students', function (s) { return !isLeavingStudent(s); }), icon: 'bi-people-fill' },
         { label: '德育记录', value: count('sj_moral_records'), icon: 'bi-clipboard-check' },
-        { label: '值周安排', value: count('sj_week_duty_v1'), icon: 'bi-calendar-check' },
-        { label: '住宿登记', value: count('sj_dorm_stay_v1'), icon: 'bi-door-open' }
+        { label: '值周安排', value: wStat.count, icon: 'bi-calendar-check' },
+        { label: '住宿登记', value: count('sj_dorm_stay_v1'), icon: 'bi-door-open' },
+        { label: '学生重大预警', value: studentDangerCount(), icon: 'bi-exclamation-triangle-fill', warn: true, href: 'moral-management.html?view=stu' },
+        { label: '教职工重大预警', value: teacherDangerCount(), icon: 'bi-exclamation-triangle-fill', warn: true, href: 'moral-management.html?view=tea' }
     ];
 
     var modules = [
@@ -70,9 +208,27 @@ SJ.onReady(function () {
         '</div>' +
         '<div class="row g-3 mg-dash-stats">' +
           stats.map(function (s) {
-            return '<div class="col-6 col-lg-3"><div class="mg-stat">' +
-              '<i class="bi ' + s.icon + '"></i><div><strong>' + esc(s.value) + '</strong><span>' + esc(s.label) + '</span></div>' +
-            '</div></div>';
+            var inner = '<i class="bi ' + s.icon + '"></i><div><strong>' + esc(s.value) + '</strong><span>' + esc(s.label) + '</span></div>';
+            if (s.href) {
+              return '<div class="col-6 col-md-3 col-lg-2"><a class="mg-stat mg-stat-link' + (s.warn ? ' is-warn' : '') + '" href="' + esc(s.href) + '">' + inner + '</a></div>';
+            }
+            return '<div class="col-6 col-md-3 col-lg-2"><div class="mg-stat' + (s.warn ? ' is-warn' : '') + '">' + inner + '</div></div>';
+          }).join('') +
+        '</div>' +
+        '<h3 class="mg-dash-title">宿舍管理 · 值周安排</h3>' +
+        '<div class="row g-3">' +
+          [
+            { label: '已住学生', value: dStat.inCount, icon: 'bi-door-open', href: 'dormitory.html' },
+            { label: '总床位', value: dStat.totalBeds, icon: 'bi-building', href: 'dormitory.html' },
+            { label: '空床位', value: dStat.emptyBeds, icon: 'bi-building-check', href: 'dormitory.html' },
+            { label: '待安排住校', value: dStat.pending, icon: 'bi-person-plus', href: 'dormitory.html' },
+            { label: '同床需调整', value: dStat.coSleep, icon: 'bi-exclamation-circle', href: 'dormitory.html' },
+            { label: '已安排周次', value: wStat.weeks, icon: 'bi-calendar-check', href: 'week-duty.html' },
+            { label: '值周记录', value: wStat.count, icon: 'bi-clipboard-check', href: 'week-duty.html' }
+          ].map(function (c) {
+            return '<div class="col-6 col-md-3 col-lg-2"><a class="mg-stat mg-stat-link" href="' + esc(c.href) + '">' +
+              '<i class="bi ' + c.icon + '"></i><div><strong>' + esc(c.value) + '</strong><span>' + esc(c.label) + '</span></div>' +
+            '</a></div>';
           }).join('') +
         '</div>' +
         '<h3 class="mg-dash-title">常用模块</h3>' +

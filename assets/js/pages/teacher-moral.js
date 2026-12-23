@@ -510,7 +510,7 @@ SJ.onReady(function () {
               '  <div class="ds-menu">' +
               '    <div class="ds-menu-label">导入导出</div>' +
               '    <button type="button" class="ds-menu-item" id="te-template">下载模板</button>' +
-              '    <button type="button" class="ds-menu-item" id="te-export-pkg" title="导出给办公室/财务处独立系统「仅导入模式」使用的值周登记数据包">导出数据包</button>' +
+              '    <button type="button" class="ds-menu-item" id="te-export-pkg" title="导出给办公室/财务处子系统「仅导入模式」使用的值周登记数据包">导出数据包</button>' +
               '    <div class="ds-menu-sep"></div>' +
               '    <button type="button" class="ds-menu-item is-danger" id="te-clear">清除评分</button>' +
               '  </div>' +
@@ -1620,7 +1620,7 @@ SJ.onReady(function () {
         });
     });
 
-    // 导出数据包：供办公室（教师考勤）、财务处（工资表）等独立系统「仅导入模式」使用
+    // 导出数据包：供办公室（教师考勤）、财务处（工资表）等子系统「仅导入模式」使用
     $('#te-export-pkg').on('click', function () {
         var all = SJ.Dao.list(SJ.KEYS.TEACHER_EVAL_RECORDS) || [];
         var recs = all.filter(function (r) { return isMoralRecord(r) && (!r.term || r.term === term); });

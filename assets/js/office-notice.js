@@ -153,7 +153,7 @@ window.OfficeNotice = (function () {
             var deadline = getDeadline(config, start);
             if (now < deadline) activeItems.push({ config: config, deadline: deadline });
         });
-        if (!activeItems.length) { hideBanner(); return; }
+        if (!activeItems.length) { hideBanner(); return 0; }
         activeItems.sort(function (a, b) { return a.deadline - b.deadline; });
 
         var key = activeItems.map(function (item) {
@@ -168,6 +168,7 @@ window.OfficeNotice = (function () {
             '最近截止 ' + formatDateTime(nearest.deadline) + ' · 剩余 ' + remainingText(nearest.deadline.getTime() - now.getTime())
         ).attr('title', '每项提醒按各自的完成时限自动截止');
         renderDrop(activeItems);
+        return 1;
     }
 
     function updateDeadlineHint() {
@@ -306,9 +307,24 @@ window.OfficeNotice = (function () {
             .on('click.officeNotice', '.office-notice-delete', function () { deleteNotice($(this).attr('data-id')); });
         $('#officeNoticeDate, #officeNoticeTime, #officeNoticeDays').off('input.officeNotice change.officeNotice')
             .on('input.officeNotice change.officeNotice', updateDeadlineHint);
-        if (timer) clearInterval(timer);
-        update();
-        timer = setInterval(update, 1000);
+        if (timer) clearTimeout(timer);
+        if (!window.__sjOfficeNoticeVis) {
+            window.__sjOfficeNoticeVis = 1;
+            document.addEventListener('visibilitychange', function () {
+                if (!document.hidden) { if (timer) clearTimeout(timer); tick(); }
+            });
+        }
+        tick();
+    }
+
+    /* [SJ_PERF2] 定时器治理：有生效提醒时保持 1 秒刷新倒计时；没有提醒时降到 5 秒一次（降低空闲唤醒）；
+       页面不可见时暂停计算，切回可见立即刷新一次。显示结果与原 1 秒轮询一致。 */
+    function tick() {
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (document.hidden) { timer = setTimeout(tick, 2000); return; }
+        var active = 0;
+        try { active = update(); } catch (e) {}
+        timer = setTimeout(tick, active ? 1000 : 5000);
     }
 
     return { init: init, update: update };

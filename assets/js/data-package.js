@@ -231,12 +231,19 @@
             case 'SUBJECTS': return 'SUB|' + s(r.name);
             case 'TEACHERS': {
                 var no = r.teacherNo || r.empNo || '';
-                return no ? 'T|no:' + s(no) : 'T|nm:' + s(r.name);
+                /* 工号必须连同姓名一起匹配：各系统各自编号，存在「甲系统的工号 = 乙系统另一个人的工号」，
+                   只按工号合并会把两个人并成一个，还会把别人的空字段回填进来。 */
+                var tnm = s(r.name).replace(/\s+/g, '');
+                return no ? 'T|no:' + s(no) + '|' + tnm : 'T|nm:' + tnm;
             }
             case 'CLASSES': return 'C|' + s(r.term) + '|' + s(r.name) + '|' + ((gm && gm[String(r.gradeId)]) || s(r.gradeId));
             case 'STUDENTS': {
                 var sno = r.studentNo || '';
-                return sno ? 'S|no:' + s(sno) : 'S|nm:' + s(r.name) + '|' + s(r.classId);
+                /* 学号必须连同姓名一起匹配：主系统反向导出与子系统各自编号存在撞号
+                   （同一学号在两边对应不同的人），只按学号会错配；撞号时交给下面的
+                   「姓名 + 年级 + 班级」兜底去认领本人。 */
+                var snm = s(r.name).replace(/\s+/g, '');
+                return sno ? 'S|no:' + s(sno) + '|' + snm : 'S|nm:' + snm + '|' + s(r.classId);
             }
             case 'COURSES': return 'CS|' + s(r.term) + '|' + s(r.teacherId) + '|' + s(r.classId) + '|' + s(r.subjectId);
             case 'TEACHER_EVAL_ITEMS': return 'TI|' + s(r.category) + '|' + s(r.name);
@@ -1254,7 +1261,7 @@
             (biz.length ? '<div class="dp-title">政教处业务数据</div><div class="dp-list" style="max-height:205px;">' + rowsHtml(biz) + '</div>' : '') +
             (deps.length ? '<div class="dp-title">基础数据（用于对齐班级 / 学生 / 教师）</div><div class="dp-list" style="max-height:164px;">' + rowsHtml(deps) + '</div>' : '') +
             (c.rows.length ? '' : '<div class="dp-note">当前系统还没有可导出的数据，请先录入后再导出。</div>') +
-            '<div class="dp-note">导出后直接存到「数据中心 \\ 当前学期 \\ 数据包」，不弹另存为窗口；导出完成后在「导出完成」窗口可一键打开所在文件夹。拿到文件后在主系统「系统设置 → 独立系统数据导入 → 导入政教处数据包」选择它，即可把数据合并进主系统；账号与登录状态不会写入数据包。</div>' +
+            '<div class="dp-note">导出后直接存到「数据中心 \\ 当前学期 \\ 数据包」，不弹另存为窗口；导出完成后在「导出完成」窗口可一键打开所在文件夹。拿到文件后在主系统「系统设置 → 子系统数据导入 → 导入政教处数据包」选择它，即可把数据合并进主系统；账号与登录状态不会写入数据包。</div>' +
             '<div class="dp-actions">' +
               '<button type="button" class="dp-btn ghost" data-dp="back">返回</button>' +
               '<button type="button" class="dp-btn primary" data-dp="doExport"' + (c.rows.length ? '' : ' disabled') + '>导出数据包</button>' +

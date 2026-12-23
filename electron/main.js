@@ -8,6 +8,9 @@
 var { app, BrowserWindow, Menu, ipcMain, dialog, shell, screen, Tray, nativeImage } = require('electron');
 var path = require('path');
 var fs = require('fs');
+var https = require('https');
+var http = require('http');
+var cp = require('child_process');
 var thumbLib = require('./photo-thumb');
 
 var gotTheLock = app.requestSingleInstanceLock();
@@ -100,6 +103,7 @@ function readConfig(key) {
     return '';
 }
 function saveConfig(center) {
+    __centerCache = ''; __sysDataCache = '';   /* 数据中心路径变更：失效缓存，下次重新解析 */
     try { fs.writeFileSync(configPath(), 'dataCenter=' + center + '\r\n', 'utf8'); } catch (e) {}
 }
 function pickDataDrive() {
@@ -117,17 +121,22 @@ function pickDataDrive() {
     }
     return path.parse(exeDir()).root;
 }
+var __centerCache = '', __sysDataCache = '';
 function dataCenter() {
+    if (__centerCache) return __centerCache;
     var configured = readConfig('dataCenter');
     var fallback = path.join(pickDataDrive(), '01 政教处管理系统数据中心');
     var center = configured || fallback;
     try { fs.mkdirSync(center, { recursive: true }); } catch (e) {}
     if (!configured) saveConfig(center);
+    __centerCache = center;
     return center;
 }
 function systemDataDir() {
+    if (__sysDataCache) return __sysDataCache;
     var p = path.join(dataCenter(), '.系统数据');
     try { fs.mkdirSync(p, { recursive: true }); } catch (e) {}
+    __sysDataCache = p;
     return p;
 }
 function localTerm() {
@@ -163,8 +172,10 @@ function pruneLegacyProjectFolders(root) {
         try { if (!_dcDirHasFile(p)) fs.rmSync(p, { recursive: true, force: true }); } catch (e) {}
     });
 }
+var __ensuredTerms = {};   /* 本进程内已确保建好的学期目录：同一学期只真正 mkdir 一次 */
 function ensureTermFolders(term) {
     var root = termDir(term);
+    if (__ensuredTerms[root]) { try { if (fs.existsSync(root)) return root; } catch (e) {} }
     try {
         fs.mkdirSync(root, { recursive: true });
         Object.keys(PROJECT_FOLDERS).forEach(function (project) {
@@ -176,6 +187,7 @@ function ensureTermFolders(term) {
         });
         pruneLegacyProjectFolders(root);
         ensureStudentPhotoFolders(root);
+        __ensuredTerms[root] = 1;
     } catch (e) { console.warn('[数据中心] 建目录失败:', e); }
     return root;
 }
@@ -244,7 +256,37 @@ function ensureStudentPhotoFolders(root) {
         });
     } catch (e) {}
 }
-function photoFile(kind, name, term) {
+/* 证件照查找性能：原实现对每个姓名 × 每个候选取件夹 × 每张扩展名做 existsSync+statSync，
+   一个 500 人的名册页会产生上万次同步磁盘调用并阻塞主进程。
+   现改为：① 目录清单缓存（readdir 一次，按 TTL 失效，主进程内跨页面复用）
+           ② 姓名→路径结果缓存（短 TTL，中途补放照片也能很快生效） */
+var __photoDirCache = {};   // dir -> { at, files:{小写文件名: 真实文件名}, dirs:[子目录名] }
+var __photoDirMiss = {};    // dir -> 最近一次确认“目录不存在”的时间戳
+var __photoHitCache = {};   // kind|term|姓名 -> { p, at }
+var PHOTO_DIR_TTL = 10000;
+var PHOTO_HIT_TTL = 15000;
+function _photoDirListing(dir) {
+    var now = Date.now();
+    var c = __photoDirCache[dir];
+    if (c && now - c.at < PHOTO_DIR_TTL) return c;
+    if (!c && __photoDirMiss[dir] && now - __photoDirMiss[dir] < PHOTO_DIR_TTL) return null;
+    var files = {}, dirs = [];
+    try {
+        var ents = fs.readdirSync(dir, { withFileTypes: true });
+        for (var i = 0; i < ents.length; i++) {
+            var en = ents[i];
+            if (en.isDirectory()) dirs.push(en.name);
+            else if (en.isFile()) files[String(en.name).toLowerCase()] = en.name;
+        }
+    } catch (e) {
+        __photoDirMiss[dir] = now;
+        return null;
+    }
+    c = { at: now, files: files, dirs: dirs };
+    __photoDirCache[dir] = c;
+    return c;
+}
+function _photoFileScan(kind, name, term) {
     var nm = String(name || '').trim().replace(/[\\/:*?"<>|\r\n\t]/g, '');
     if (!nm) return '';
     var isStu = (kind === 'student');
@@ -265,16 +307,16 @@ function photoFile(kind, name, term) {
     push(path.join(dataCenter(), t, isStu ? '学生证件照' : '教职工证件照'));
     push(path.join(dataCenter(), '证件照', isStu ? '学生' : '教职工'));
     function tryIn(dir, depth) {
+        var lst = _photoDirListing(dir);
+        if (!lst) return '';
+        var lname = nm.toLowerCase();
         for (var i = 0; i < PHOTO_EXTS.length; i++) {
-            var f = path.join(dir, nm + '.' + PHOTO_EXTS[i]);
-            try { if (fs.existsSync(f) && fs.statSync(f).isFile()) return f; } catch (e) {}
+            var real = lst.files[lname + '.' + PHOTO_EXTS[i].toLowerCase()];
+            if (real) return path.join(dir, real);
         }
         if (depth > 0) {
-            var ents = [];
-            try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return ''; }
-            for (var k = 0; k < ents.length; k++) {
-                if (!ents[k].isDirectory()) continue;
-                var hit = tryIn(path.join(dir, ents[k].name), depth - 1);
+            for (var k = 0; k < lst.dirs.length; k++) {
+                var hit = tryIn(path.join(dir, lst.dirs[k]), depth - 1);
                 if (hit) return hit;
             }
         }
@@ -285,6 +327,19 @@ function photoFile(kind, name, term) {
         if (found) return found;
     }
     return '';
+}
+function photoFile(kind, name, term) {
+    var nm = String(name || '').trim().replace(/[\\/:*?"<>|\r\n\t]/g, '');
+    if (!nm) return '';
+    var t = normalizeTerm(term || localTerm());
+    var ck = (kind === 'student' ? 's|' : 't|') + t + '|' + nm;
+    var now = Date.now();
+    var h = __photoHitCache[ck];
+    if (h && now - h.at < PHOTO_HIT_TTL) return h.p;
+    var p = '';
+    try { p = _photoFileScan(kind, nm, t); } catch (e) { p = ''; }
+    __photoHitCache[ck] = { p: p, at: now };
+    return p;
 }
 
 /* ===== IPC ===== */
@@ -482,7 +537,9 @@ function createWindow() {
         icon: loadAppIcon(),
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
-            nodeIntegration: false, contextIsolation: true, sandbox: false, webSecurity: true
+            nodeIntegration: false, contextIsolation: true, sandbox: false, webSecurity: true,
+            /* 翻页即整页重载：固定开启 V8 代码缓存（懒编译），重复加载 400KB+ 公共脚本时直接命中字节码缓存 */
+            v8CacheOptions: 'bypassHeatCheck'
         }
     });
     mainWindow.loadFile(path.join(__dirname, '..', 'index.html'));
@@ -525,12 +582,27 @@ function fullStamp(d) {
     return dayStamp(d) + '-' + pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds());
 }
 function mainBackupFile() { return path.join(systemDataDir(), 'backup.json'); }
+/* 轻量校验备份文件是否完整：只读首尾 16 字节判断 JSON 括号闭合。
+   原实现每次保存都把整个主备份（政教处实测 4MB+）整份读入并 JSON.parse，只为“验一下没写坏”。 */
+function _looksLikeJsonFile(file, size) {
+    var fd = -1;
+    try {
+        fd = fs.openSync(file, 'r');
+        var head = Buffer.alloc(16), tail = Buffer.alloc(16);
+        fs.readSync(fd, head, 0, 16, 0);
+        fs.readSync(fd, tail, 0, 16, Math.max(0, size - 16));
+        var h = head.toString('utf8').replace(/^\uFEFF/, '').trim();
+        var tt = tail.toString('utf8').trim();
+        return h.charAt(0) === '{' && tt.charAt(tt.length - 1) === '}';
+    } catch (e) { return false; }
+    finally { if (fd >= 0) { try { fs.closeSync(fd); } catch (e2) {} } }
+}
 function copyIfValid(src, dst) {
     try {
         if (!fs.existsSync(src)) return false;
         var st = fs.statSync(src);
         if (!st.isFile() || st.size < 64) return false;
-        JSON.parse(fs.readFileSync(src, 'utf8'));
+        if (!_looksLikeJsonFile(src, st.size)) return false;
         fs.mkdirSync(path.dirname(dst), { recursive: true });
         fs.copyFileSync(src, dst);
         return true;
@@ -552,6 +624,24 @@ function pruneSnapshots(prefix, keep) {
         });
     } catch (e) {}
 }
+/* [SJ_PERF2] 快照总容量治理：历史快照目录内所有 .json 超过上限时，只按修改时间淘汰最旧的，
+   不区分前缀（迁移前备份/重置前/恢复前等历史前缀曾无任何保留上限）。 */
+var SNAPSHOT_TOTAL_MAX = 40;
+function pruneAllSnapshots(max) {
+    try {
+        var dir = snapFolder();
+        if (!fs.existsSync(dir)) return;
+        var list = fs.readdirSync(dir).filter(function (n) { return /\.json$/i.test(n); }).map(function (n) {
+            var t = 0;
+            try { t = fs.statSync(path.join(dir, n)).mtimeMs; } catch (e) {}
+            return { n: n, t: t };
+        }).sort(function (a, b) { return b.t - a.t; });
+        if (list.length <= max) return;
+        list.slice(max).forEach(function (x) {
+            try { fs.unlinkSync(path.join(dir, x.n)); } catch (e) {}
+        });
+    } catch (e) {}
+}
 function mirrorBackupNow() {
     try {
         fs.mkdirSync(snapFolder(), { recursive: true });
@@ -559,6 +649,7 @@ function mirrorBackupNow() {
         copyIfValid(src, path.join(backupFolder(), '数据备份.json'));
         var daily = path.join(snapFolder(), '每日_' + dayStamp() + '.json');
         if (!fs.existsSync(daily) && copyIfValid(src, daily)) pruneSnapshots('每日_', 14);
+        pruneAllSnapshots(SNAPSHOT_TOTAL_MAX);
         return true;
     } catch (e) { return false; }
 }
@@ -587,8 +678,12 @@ function snapshotList() {
             var kind = /^误删前_/.test(n) ? '误删前保护点' : /^恢复前_/.test(n) ? '恢复前存档'
                 : /^退出前_/.test(n) ? '上次退出' : /^每日_/.test(n) ? '每日存档' : '自动快照';
             var st = fs.statSync(full);
+            /* 条目数仅用于列表展示：大快照不再整份读盘+JSON.parse（恢复弹窗里几十份 4MB 快照会把界面卡住） */
             var count = '';
-            try { var j = JSON.parse(fs.readFileSync(full, 'utf8')); count = String(Object.keys(j.data || j || {}).length); } catch (e) {}
+            try {
+                var j = (st.size <= 262144) ? JSON.parse(fs.readFileSync(full, 'utf8')) : null;
+                if (j) count = String(Object.keys(j.data || j || {}).length);
+            } catch (e) {}
             out.push({ path: full, name: n, kind: kind, size: st.size, mtime: st.mtime.toISOString(), count: count });
         });
     } catch (e) {}
@@ -680,6 +775,7 @@ ipcMain.handle('sys:snapshot-now', function (_evt, prefix) {
         var tag = String(prefix || '快照').replace(/[\\/:*?"<>|]/g, '_');
         var dst = path.join(dir, tag + '_' + fullStamp() + '.json');
         fs.copyFileSync(cur, dst);
+        try { pruneSnapshots(tag + '_', 5); } catch (e) {}
         return { ok: true, path: dst };
     } catch (e) {
         return { ok: false, msg: String(e && e.message || e) };
@@ -688,7 +784,7 @@ ipcMain.handle('sys:snapshot-now', function (_evt, prefix) {
 ipcMain.handle('sys:snapshots', function () { return snapshotList(); });
 // 渲染层每次成功写入 backup.json 后发这个事件：主进程负责镜像 + 每日快照
 ipcMain.on('native:after-backup', function () {
-    mirrorBackupNow();
+    try { mirrorBackupNow(); } catch (e) {}
     try { ensureStudentPhotoFolders(termDir(localTerm())); } catch (e) {}
 });
 ipcMain.handle('sys:restore', function (_evt, file) {
@@ -702,6 +798,7 @@ ipcMain.handle('sys:restore', function (_evt, file) {
             var d = new Date(), stamp = d.getFullYear() + ('0' + (d.getMonth() + 1)).slice(-2) + ('0' + d.getDate()).slice(-2)
                 + '-' + ('0' + d.getHours()).slice(-2) + ('0' + d.getMinutes()).slice(-2) + ('0' + d.getSeconds()).slice(-2);
             fs.copyFileSync(cur, path.join(snap, '恢复前_' + stamp + '.json'));
+            pruneSnapshots('恢复前_', 5);
         }
         var text = fs.readFileSync(file, 'utf8');
         var obj = JSON.parse(text);
@@ -720,6 +817,144 @@ ipcMain.handle('sys:open-external', function (_evt, url) {
         return shell.openExternal(u);
     } catch (e) { return false; }
 });
+
+/* ===== 应用内更新（GitHub Release 完整安装包，后台下载不阻塞界面） ===== */
+var UPDATE_REPO = 'weiaijin/moral-affairs-system';
+var updateState = { state: 'idle', percent: 0, received: 0, total: 0, path: '', assetName: '', version: '', notes: '', error: '' };
+
+function _httpGetText(rawUrl, timeoutMs, depth, headers) {
+    depth = depth || 0;
+    return new Promise(function (resolve, reject) {
+        if (depth > 5) return reject(new Error('重定向过多'));
+        var target;
+        try { target = new URL(String(rawUrl)); } catch (e) { return reject(new Error('无效网址')); }
+        if (target.protocol !== 'http:' && target.protocol !== 'https:') return reject(new Error('仅支持 http/https'));
+        var lib = target.protocol === 'https:' ? https : http;
+        var hds = { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/vnd.github+json' };
+        if (headers) Object.keys(headers).forEach(function (k) { hds[k] = headers[k]; });
+        var req = lib.get({
+            protocol: target.protocol, hostname: target.hostname,
+            port: target.port || (target.protocol === 'https:' ? 443 : 80),
+            path: target.pathname + (target.search || ''), headers: hds
+        }, function (res) {
+            if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+                res.resume();
+                var next;
+                try { next = new URL(res.headers.location, target).toString(); } catch (e) { return reject(new Error('重定向地址无效')); }
+                _httpGetText(next, timeoutMs, depth + 1, headers).then(resolve, reject);
+                return;
+            }
+            var chunks = [];
+            res.on('data', function (c) { chunks.push(c); });
+            res.on('end', function () { resolve(Buffer.concat(chunks).toString('utf8')); });
+        });
+        req.setTimeout(timeoutMs || 10000, function () { req.destroy(new Error('请求超时')); });
+        req.on('error', reject);
+    });
+}
+
+function _downloadFile(rawUrl, dest, onProgress) {
+    return new Promise(function (resolve, reject) {
+        var total = 0, received = 0;
+        function attempt(url, depth) {
+            var t;
+            try { t = new URL(String(url)); } catch (e) { return reject(e); }
+            var lib = t.protocol === 'https:' ? https : http;
+            var req = lib.get({
+                protocol: t.protocol, hostname: t.hostname,
+                port: t.port || (t.protocol === 'https:' ? 443 : 80),
+                path: t.pathname + (t.search || ''), headers: { 'User-Agent': 'Mozilla/5.0' }
+            }, function (res) {
+                if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+                    res.resume();
+                    if (depth > 5) return reject(new Error('重定向过多'));
+                    return attempt(res.headers.location, depth + 1);
+                }
+                if (res.statusCode < 200 || res.statusCode >= 300) { res.resume(); return reject(new Error('下载失败 HTTP ' + res.statusCode)); }
+                total = parseInt(res.headers['content-length'] || '0', 10) || 0;
+                var ws = fs.createWriteStream(dest);
+                res.on('data', function (c) {
+                    received += c.length;
+                    if (onProgress) onProgress(received, total);
+                });
+                res.pipe(ws);
+                ws.on('finish', function () { ws.close(function () { resolve({ path: dest, size: received }); }); });
+                ws.on('error', function (e) { reject(e); });
+            });
+            req.setTimeout(30000, function () { req.destroy(new Error('连接超时')); });
+            req.on('error', reject);
+        }
+        attempt(rawUrl, 0);
+    });
+}
+
+function _parseVer(v) { return String(v || '').replace(/^v/i, '').trim().split(/[.\-+]/).map(function (n) { return parseInt(n, 10) || 0; }); }
+function _cmpVer(a, b) {
+    var x = _parseVer(a), y = _parseVer(b);
+    for (var i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); }
+    return 0;
+}
+
+ipcMain.handle('sys:check-update', async function () {
+    try {
+        var cur = app.getVersion() || '1.0.0';
+        var api = 'https://api.github.com/repos/' + UPDATE_REPO + '/releases/latest';
+        var txt = await _httpGetText(api, 10000, 0, null);
+        var rel = JSON.parse(txt);
+        if (!rel || !rel.tag_name) return { ok: false, msg: '暂无发布版本', current: cur };
+        var asset = null;
+        if (rel.assets && rel.assets.length) {
+            asset = rel.assets.filter(function (a) { /\.exe$/i.test(a.name); })[0] || rel.assets[0];
+        }
+        return {
+            ok: true, hasUpdate: _cmpVer(rel.tag_name, cur) > 0, current: cur, latest: rel.tag_name,
+            notes: String(rel.body || '').trim(),
+            assetUrl: asset ? asset.browser_download_url : '',
+            assetName: asset ? asset.name : '',
+            size: asset ? asset.size : 0
+        };
+    } catch (e) {
+        return { ok: false, msg: String(e && e.message || e), current: app.getVersion() || '1.0.0' };
+    }
+});
+
+ipcMain.handle('sys:download-update', async function (_evt, assetUrl, assetName) {
+    try {
+        if (!assetUrl) return { ok: false, msg: '缺少下载地址' };
+        var dir = path.join(app.getPath('userData'), 'downloads');
+        fs.mkdirSync(dir, { recursive: true });
+        // 清理上一次下载的旧安装包，避免残留占用空间
+        try { fs.readdirSync(dir).forEach(function (f) { if (/\.exe$/i.test(f)) fs.unlinkSync(path.join(dir, f)); }); } catch (e) {}
+        var safeName = String(assetName || 'update-setup.exe').replace(/[\\/:*?"<>|]/g, '_');
+        var dest = path.join(dir, safeName);
+        updateState = { state: 'downloading', percent: 0, received: 0, total: 0, path: dest, assetName: safeName, version: '', notes: '', error: '' };
+        var win = mainWindow;
+        await _downloadFile(assetUrl, dest, function (received, total) {
+            updateState.received = received; updateState.total = total;
+            updateState.percent = total > 0 ? Math.round(received / total * 100) : 0;
+            if (win && !win.isDestroyed()) win.webContents.send('update:progress', { state: 'downloading', percent: updateState.percent, received: received, total: total, path: dest });
+        });
+        updateState.state = 'ready';
+        if (win && !win.isDestroyed()) win.webContents.send('update:progress', { state: 'ready', percent: 100, received: updateState.total, total: updateState.total, path: dest });
+        return { ok: true, path: dest, size: updateState.total };
+    } catch (e) {
+        updateState.state = 'error'; updateState.error = String(e && e.message || e);
+        return { ok: false, msg: updateState.error };
+    }
+});
+
+ipcMain.handle('sys:apply-update', function () {
+    try {
+        var p = updateState.path;
+        if (!p || !fs.existsSync(p)) return { ok: false, msg: '更新包尚未下载完成' };
+        cp.spawn(p, [], { detached: true, stdio: 'ignore' }).unref();
+        app.quit();
+        return { ok: true };
+    } catch (e) { return { ok: false, msg: String(e && e.message || e) }; }
+});
+
+ipcMain.handle('sys:update-state', function () { return updateState; });
+
 ipcMain.handle('sys:close', function (evt) { var w = BrowserWindow.fromWebContents(evt.sender); if (w) w.close(); return true; });
 
 function createTray() {

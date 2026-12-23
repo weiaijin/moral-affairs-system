@@ -174,8 +174,8 @@
                     SJ.Utils.alert('已清除 ' + removed + ' ' + (d.unit || '条') + d.label + '数据', 'success');
                 });
             });
-        $('#entryImportModal').on('shown.bs.modal', function () { mount(); refresh(); });
-        setInterval(refresh, 1200);
+        $('#entryImportModal').on('shown.bs.modal', function () { mount(); refresh(); if (!window.__sjEntryHubTimer) window.__sjEntryHubTimer = setInterval(refresh, 1200); });
+        $('#entryImportModal').on('hidden.bs.modal', function () { if (window.__sjEntryHubTimer) { clearInterval(window.__sjEntryHubTimer); window.__sjEntryHubTimer = null; } });
     });
 
     SJ.ImportHub = { data: DATA, refresh: refresh, countOf: countOf, clearOf: clearOf };

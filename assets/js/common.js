@@ -46,13 +46,13 @@
         var DB_VERSION = 1;
         var STORE_NAME = 'kv';
         var MIGRATION_FLAG = '__sj_idb_version';
+        var LS_AUTHORITATIVE_FLAG = '__sj_ls_authoritative_v4';
         var LS_BACKUP_KEY = 'sj_auto_backup';
 
         // 浏览器/Electron 环境，且浏览器支持 IndexedDB 时启用
         var idbSupported = (function () {
             try {
-                return
-                    typeof window !== 'undefined' &&
+                return typeof window !== 'undefined' &&
                     !!window.indexedDB &&
                     typeof window.IDBTransaction !== 'undefined';
             } catch (e) { return false; }
@@ -61,6 +61,7 @@
         var useIndexedDB = false;   // initAsync 成功后置 true
         var db = null;
         var mem = {};               // 内存缓存：key -> 字符串值（与 localStorage 语义一致）
+        var jsonParseCache = {};    // JSON.parse 结果缓存：key -> { raw: 原始字符串, val: 解析结果 }
         var dirty = {};             // 待落盘：key -> {v:字符串} | {del:true}
         var flushScheduled = false;
         var initPromise = null;
@@ -270,23 +271,38 @@
             }
         }
 
-        // 首次启用：把 localStorage 中的存量 sj_ 数据一次性迁移到 IndexedDB
+        // 首次启用：把 localStorage 中的存量 sj_ 数据一次性迁移到 IndexedDB。
+        // [SJ_PERF4] 以当前正在使用的 localStorage 为准：IndexedDB 里可能残留更早版本写入的旧值，
+        // 直接拿 IDB 值当 mem 会让用户数据回退；因此同名键用 localStorage 现值覆盖后再提交。
         function migrateFromLocalStorage() {
-            if (mem[MIGRATION_FLAG] === '1') return Promise.resolve();
-            var migrated = 0;
+            if (mem[LS_AUTHORITATIVE_FLAG] === '1') return Promise.resolve();
+            var migrated = 0, overwritten = 0;
             try {
                 for (var i = 0; i < localStorage.length; i++) {
                     var k = localStorage.key(i);
-                    if (k && k.indexOf('sj_') === 0 && mem[k] === undefined) {
-                        var v = localStorage.getItem(k);
-                        if (v !== null) { mem[k] = v; dirty[k] = { v: v }; migrated++; }
-                    }
+                    if (!k || k.indexOf('sj_') !== 0) continue;
+                    var v = localStorage.getItem(k);
+                    if (v === null) continue;
+                    if (mem[k] === undefined) { migrated++; }
+                    else if (mem[k] !== v) { overwritten++; }
+                    else continue;
+                    mem[k] = v;
+                    dirty[k] = { v: v };
+                    delete jsonParseCache[k];
                 }
             } catch (e) {
                 console.warn('[Store] 遍历 localStorage 失败:', e);
             }
+            // 清理调试探针残留的非业务键（不触碰任何 sj_ 业务数据）
+            if (Object.prototype.hasOwnProperty.call(mem, '__probe')) {
+                delete mem['__probe'];
+                dirty['__probe'] = { del: true };
+            }
             mem[MIGRATION_FLAG] = '1';
             dirty[MIGRATION_FLAG] = { v: '1' };
+            mem[LS_AUTHORITATIVE_FLAG] = '1';
+            dirty[LS_AUTHORITATIVE_FLAG] = { v: '1' };
+            if (overwritten) console.info('[Store] 迁移：以 localStorage 现值覆盖 IDB 历史值 ' + overwritten + ' 个键');
             return commitDirty().then(function () {
                 // 迁移落盘后释放 localStorage 中占用最大的全量自动备份（约为主数据的 5 倍）
                 try { localStorage.removeItem(LS_BACKUP_KEY); } catch (e) {}
@@ -449,6 +465,20 @@
                 }
                 legacyRemove(key);
             },
+            /** 枚举当前全部键名（IDB 内存缓存 + 原始 localStorage 残留），供账号段备份收集使用 */
+            keys: function () {
+                var out = {};
+                if (useIndexedDB) {
+                    Object.keys(mem).forEach(function (k) { out[k] = true; });
+                }
+                try {
+                    for (var i = 0; i < localStorage.length; i++) {
+                        var lk = localStorage.key(i);
+                        if (lk) out[lk] = true;
+                    }
+                } catch (e) {}
+                return Object.keys(out);
+            },
             /**
              * 清空所有 sj_ 前缀的业务数据（供「恢复系统」使用）
              * 同时清理 IndexedDB 内存缓存、待落盘删除项，以及 localStorage 中迁移后的残留副本。
@@ -537,8 +567,15 @@
             getJSON: function (key) {
                 var v = this.get(key);
                 if (!v) return null;
+                /* 同一页面内常反复读取同一张表（列表渲染、下拉选项、统计）：原始字符串没变就直接复用
+                   上次的解析结果，把「调用次数 × 表大小」的 JSON.parse 开销降为一次。
+                   写入产生新字符串后 raw 不再相等，自动重新解析，无需额外失效逻辑。 */
+                var c = jsonParseCache[key];
+                if (c && c.raw === v) return c.val;
                 try {
-                    return JSON.parse(v);
+                    var val = JSON.parse(v);
+                    jsonParseCache[key] = { raw: v, val: val };
+                    return val;
                 } catch (e) {
                     return null;
                 }
@@ -5005,12 +5042,24 @@
 
     /* ========== 7. 数据访问层（CRUD 统一封装） ========== */
     var _backupTimer = null;
+    /* [SJ_PERF2] 学期筛选结果记忆：以「整表解析对象」身份为键（WeakMap）。
+       数据写入后 getJSON 会重新解析出新对象，旧索引随之失效并由 GC 回收，无需手工清理；
+       返回数组为副本，页面就地修改不会污染缓存。 */
+    var _termIdx = (typeof WeakMap === 'function') ? new WeakMap() : null;
+    function _termIndex(all) {
+        if (!_termIdx) return {};
+        var m = _termIdx.get(all);
+        if (!m) { m = {}; _termIdx.set(all, m); }
+        return m;
+    }
     var Dao = {
         list: function (key) {
             var arr = Store.getJSON(key) || [];
             if (!Array.isArray(arr)) arr = [];
+            // 解析结果来自 getJSON 缓存：返回浅拷贝，页面就地 push/splice 不会污染缓存，排序也不会改动缓存顺序
+            arr = arr.slice();
             // 教职工统一排序：学校领导→中文→缅文→佤→后勤
-            if (key === STORAGE_KEYS.TEACHERS) return arr.slice().sort(Utils.compareStaff);
+            if (key === STORAGE_KEYS.TEACHERS) return arr.sort(Utils.compareStaff);
             return arr;
         },
         /**
@@ -5023,11 +5072,21 @@
             if (!term) return [];
             /* [子系统] 学期可能带/不带「学年」，按归一值比较，否则整页查不到数据 */
             var nt = Utils.normTerm(term);
-            var arr = all.filter(function (x) { return Utils.normTerm(x && x.term) === nt; });
+            var idx = _termIndex(all);
+            var arr = idx[nt];
+            if (!arr) {
+                arr = all.filter(function (x) { return Utils.normTerm(x && x.term) === nt; });
+                idx[nt] = arr;
+            }
             // 教职工统一排序：学校领导→中文→缅文→佤→后勤
-            if (key === STORAGE_KEYS.TEACHERS) arr.sort(Utils.compareStaff);
-            return arr;
+            if (key === STORAGE_KEYS.TEACHERS) {
+                var sk = '~' + nt, sorted = idx[sk];
+                if (!sorted) { sorted = arr.slice().sort(Utils.compareStaff); idx[sk] = sorted; }
+                return sorted.slice();
+            }
+            return arr.slice();
         },
+
         /**
          * 获取学期内"可参加考核"的教师列表
          * 规则：任教类别优先（后勤/校领导排除），其余按职务/职称判断；部门一律不参与；未离职
@@ -5637,8 +5696,38 @@
             });
         },
 
-        /** 构建旁路附件包：{type,version,exportedAt,dbName,store,count,totalBytes,items:[{id,name,type,size,data}]} */
+        _pkgCache: null,   // 上次构建的附件包缓存：{ sig, pkg }
+
+        /** 附件库指纹：只用 openKeyCursor 遍历主键（不读附件本体），判断缓存是否仍然有效 */
+        _sig: function () {
+            return this.openDb().then(function (db) {
+                return new Promise(function (resolve) {
+                    try {
+                        var tx = db.transaction(BLOB_STORE_NAME, 'readonly');
+                        var st = tx.objectStore(BLOB_STORE_NAME);
+                        var req = (typeof st.openKeyCursor === 'function') ? st.openKeyCursor() : null;
+                        if (!req) { resolve(''); return; }
+                        var cnt = 0, h = 5381;
+                        req.onsuccess = function () {
+                            var cur = req.result;
+                            if (!cur) { resolve(cnt + ':' + (h >>> 0)); return; }
+                            var k = String(cur.key);
+                            cnt++;
+                            for (var i = 0; i < k.length; i++) { h = ((h * 33) ^ k.charCodeAt(i)) >>> 0; }
+                            cur.continue();
+                        };
+                        req.onerror = function () { resolve(''); };
+                    } catch (e) { resolve(''); }
+                });
+            }).catch(function () { return ''; });
+        },
+
+        /** 构建旁路附件包：{type,version,exportedAt,dbName,store,count,totalBytes,items:[{id,name,type,size,data}]}
+         *  每次保存都会调用：附件没有增删时直接复用上次结果，避免反复把全部附件读成 base64 */
         buildPackage: async function () {
+            var sig = '';
+            try { sig = await this._sig(); } catch (e) { sig = ''; }
+            if (sig && this._pkgCache && this._pkgCache.sig === sig) return this._pkgCache.pkg;
             var all = await this.listAll();
             // 元数据（文件名/大小）以档案表为准，Blob 对象本身在合成/迁移场景可能不带 name
             var metaMap = {};
@@ -5657,12 +5746,15 @@
                 totalBytes += size;
                 items.push({ id: rec.id, name: m.name || rec.name, type: rec.type, size: size, data: data });
             }
-            return {
+            var pkg = {
                 type: 'sj-blob-package', version: 1,
                 exportedAt: new Date().toISOString(),
                 dbName: BLOB_DB_NAME, store: BLOB_STORE_NAME,
                 count: items.length, totalBytes: totalBytes, items: items
             };
+            // 只在附件总量不大时缓存（≤8MB），避免常驻内存过高
+            if (sig && totalBytes <= 8 * 1024 * 1024) this._pkgCache = { sig: sig, pkg: pkg };
+            return pkg;
         },
 
         /** 主 JSON 内的附件清单（不含二进制）：条数/总字节/条目 id/name/type/size */
@@ -5766,61 +5858,73 @@
          */
         autoBackup: function () {
             try {
+                // Electron：磁盘上的 backup.json 就是备份本体（另有每日/退出快照），直接走磁盘快速通道，
+                // 不再先 _collectAllData()（整库 parse）再 stringify
+                if (ENV.isElectron) { this.autoBackupToDisk(); return; }
                 var allData = this._collectAllData();
                 allData._backupTime = new Date().toISOString();
                 allData._backupVersion = '2';
-
-                if (!ENV.isElectron) {
-                    // 浏览器：没有磁盘备份通道，保留最近 5 份在本地库
-                    var backups = Store.getJSON(BACKUP_KEY) || [];
-                    backups.unshift(allData);
-                    if (backups.length > BACKUP_MAX) backups = backups.slice(0, BACKUP_MAX);
-                    Store.setJSON(BACKUP_KEY, backups);
-                }
-                // Electron：磁盘上的 backup.json 就是这份内容（另有每日/退出快照），
-                // 再往 IndexedDB 存 5 份副本会让每次保存多写 ~10MB、每次切页多读 ~10MB。
-
-                // Electron 环境下同步落盘到根目录
-                if (ENV.isElectron) {
-                    this.autoBackupToDisk(allData);
-                }
+                // 浏览器：没有磁盘备份通道，保留最近 5 份在本地库
+                var backups = Store.getJSON(BACKUP_KEY) || [];
+                backups.unshift(allData);
+                if (backups.length > BACKUP_MAX) backups = backups.slice(0, BACKUP_MAX);
+                Store.setJSON(BACKUP_KEY, backups);
             } catch (e) {
                 console.warn('[DataBackup] 自动备份失败:', e);
             }
         },
 
         /**
-         * Electron 专用：将备份数据同步写入根目录 backup.json；附件走旁路附件包 backup-blobs.json
+         * Electron 专用：将备份数据写入 backup.json；附件走旁路附件包 backup-blobs.json
          * 附件二进制不进主 JSON，主 JSON 仅附清单（条数/总字节/条目 id/name/type/size）。
-         * @param {object} allData 已收集的完整数据，不传则现收集
+         * @param {object} [allData] 已收集的完整数据；不传则由 _buildDiskBackupBody() 用原始文本快速拼接
          */
         autoBackupToDisk: async function (allData) {
             if (!ENV.isElectron) return false;
             var filePath = _getBackupFilePath();
             if (!filePath) return false;
             try {
-                allData = allData || this._collectAllData();
-                allData._diskBackupTime = new Date().toISOString();
-                allData._backupVersion = '2';
-
                 // 先汇总附件包（含清单），再写主 JSON；附件本体旁路落盘
                 var pkg = null;
                 try { pkg = await BlobStore.buildPackage(); } catch (e) { pkg = null; }
-                if (pkg) {
-                    allData._blobManifest = BlobStore.manifestOf(pkg);
-                    allData._blobPkgCount = pkg.count;
-                    var sidePath0 = _getBlobSidecarFilePath();
-                    allData._blobPkgName = (pkg.count > 0 && sidePath0)
-                        ? sidePath0.split(/[\\/]/).pop() : '';
+                var manifest = pkg ? BlobStore.manifestOf(pkg) : null;
+                var side = _getBlobSidecarFilePath();
+                var pkgCount = pkg ? pkg.count : 0;
+                var pkgName = (pkg && pkg.count > 0 && side) ? side.split(/[\\/]/).pop() : '';
+                var json;
+                if (allData) {
+                    // 兼容旧调用：调用方已收集好对象时照旧序列化
+                    allData._diskBackupTime = new Date().toISOString();
+                    allData._backupVersion = '2';
+                    allData._blobManifest = manifest;
+                    allData._blobPkgCount = pkgCount;
+                    allData._blobPkgName = pkgName;
+                    json = JSON.stringify(allData, null, 2);
                 } else {
-                    allData._blobPkgName = '';
-                    allData._blobPkgCount = 0;
+                    var tail = [];
+                    tail.push('"_diskBackupTime":' + JSON.stringify(new Date().toISOString()));
+                    tail.push('"_backupVersion":"2"');
+                    if (manifest) tail.push('"_blobManifest":' + JSON.stringify(manifest));
+                    tail.push('"_blobPkgCount":' + Number(pkgCount));
+                    tail.push('"_blobPkgName":' + JSON.stringify(pkgName));
+                    var body = this._buildDiskBackupBody();
+                    json = '{' + (body ? body + ',' : '') + tail.join(',') + '}';
+                    // 兜底校验：快速拼接结果必须能被标准 JSON 解析，否则回退到完整序列化，绝不把坏文件写进 backup.json
+                    try {
+                        JSON.parse(json);
+                    } catch (eFast) {
+                        console.warn('[DataBackup] 快速序列化校验未通过，回退完整序列化:', eFast && eFast.message);
+                        var all2 = this._collectAllData();
+                        all2._diskBackupTime = new Date().toISOString();
+                        all2._backupVersion = '2';
+                        all2._blobManifest = manifest;
+                        all2._blobPkgCount = pkgCount;
+                        all2._blobPkgName = pkgName;
+                        json = JSON.stringify(all2, null, 2);
+                    }
                 }
-
-                var json = JSON.stringify(allData, null, 2);
                 if (!_writeTextFileSync(filePath, json)) return false;
 
-                var side = _getBlobSidecarFilePath();
                 if (pkg && side) {
                     if (pkg.count === 0) {
                         _removeFileSync(side);
@@ -5829,7 +5933,7 @@
                             console.warn('[DataBackup] 附件包超过体积阈值（' + pkg.totalBytes + ' 字节 / 上限 ' +
                                 BLOB_PACKAGE_MAX_BYTES + '），仍照常生成，未截断');
                         }
-                        var sideJson = JSON.stringify(pkg, null, 2);
+                        var sideJson = JSON.stringify(pkg);
                         _writeTextFileSync(side, sideJson);
                     }
                 }
@@ -5874,6 +5978,8 @@
                         skipped++;
                     }
                 });
+                // 账号段合并恢复：本机已有账号/摘要优先，备份只补缺（旧备份无 _auth 段时跳过）
+                this._mergeAuth(data._auth);
                 // 结构版本过滤：磁盘备份若是旧结构（版本号低于当前），先回退版本标记，
                 // onReady 随后执行的 migrateSchema 会把恢复出的旧数据迁移到最新结构，
                 // 防止旧备份把"已开发调整掉的内容"带回来。
@@ -5966,6 +6072,85 @@
             return manifest;
         },
 
+        // ===== 账号段独立备份/合并（2026-12-22） =====
+        // 账号表、密码摘要、记住账号、登录锁定随数据中心 backup.json 往返；
+        // 不进业务注册表（学期隔离/人员级联删除/清库口径不受牵连）。
+        // 密码仅存 SHA-256 摘要，不存明文；合并时本机已有摘要不被备份覆盖。
+        _collectAuth: function () {
+            var accounts = Store.getJSON('sj_accounts') || [];
+            var pwd = {};
+            Store.keys().forEach(function (k) {
+                if (k.indexOf('sj_pwd_') === 0) { pwd[k.slice(8)] = Store.get(k) || ''; }
+            });
+            return {
+                accounts: accounts,
+                pwd: pwd,
+                remember: Store.get('sj_remember_account') || '',
+                lock: Store.getJSON('sj_login_lock') || {}
+            };
+        },
+        _mergeAuth: function (auth) {
+            if (!auth || typeof auth !== 'object') return;
+            var local = Store.getJSON('sj_accounts') || [];
+            var localNames = {};
+            local.forEach(function (a) { if (a && a.username) localNames[a.username] = true; });
+            (auth.accounts || []).forEach(function (a) {
+                if (a && a.username && !localNames[a.username]) { local.push(a); localNames[a.username] = true; }
+            });
+            Store.setJSON('sj_accounts', local);
+            Object.keys(auth.pwd || {}).forEach(function (u) {
+                if (!u) return;
+                var k = 'sj_pwd_' + u;
+                if (!Store.get(k)) Store.set(k, auth.pwd[u]);
+            });
+            if (auth.remember && !Store.get('sj_remember_account')) Store.set('sj_remember_account', auth.remember);
+            if (auth.lock && !Store.getJSON('sj_login_lock')) Store.setJSON('sj_login_lock', auth.lock);
+        },
+
+        /**
+         * 快速组装磁盘备份的键值对片段（"K":值,...，不含最外层花括号）。
+         * 不整库 JSON.parse → JSON.stringify：业务键直接取 Store 中未解析的原始 JSON 文本拼接，
+         * 仅账号段等少量动态字段现场序列化。输出紧凑 JSON，体积比缩进格式小约三成，写入与下次启动解析都更快。
+         * 口径与 _collectAllData 保持一致：跳过登录态键；空值/无效值写 null；附加白名单键一并带上。
+         */
+        _buildDiskBackupBody: function () {
+            var parts = [];
+            function pushRaw(k, raw) {
+                var out = 'null';
+                if (typeof raw === 'string' && raw !== '') {
+                    var ch = raw.charAt(0), last = raw.charAt(raw.length - 1);
+                    var ok = false;
+                    if (ch === '[') ok = (last === ']');
+                    else if (ch === '{') ok = (last === '}');
+                    else if (ch === '"') ok = (raw.length > 1 && last === '"');
+                    else if (ch === 't') ok = (raw === 'true');
+                    else if (ch === 'f') ok = (raw === 'false');
+                    else if (ch === 'n') ok = (raw === 'null');
+                    else if (ch === '-' || (ch >= '0' && ch <= '9')) ok = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(raw);
+                    if (ok) {
+                        out = raw;
+                    } else {
+                        /* 业务键里存在非 JSON 原文（如历史页面直接 localStorage.setItem 写入的纯文本学期名）：
+                           与旧口径 Store.getJSON() 一致——解析失败按 null 处理 */
+                        try { out = JSON.stringify(JSON.parse(raw)); } catch (e1) { out = 'null'; }
+                    }
+                }
+                parts.push(JSON.stringify(String(k)) + ':' + out);
+            }
+            Object.keys(STORAGE_KEYS).forEach(function (k) {
+                if (k === 'LOGIN_FLAG' || k === 'LOGIN_USER') return;
+                pushRaw(k, Store.get(STORAGE_KEYS[k]));
+            });
+            // F1: 备份附加白名单键（历史页面直写、未进注册表；按实际键名进 JSON）
+            BACKUP_EXTRA_KEYS.forEach(function (e) {
+                pushRaw(e.key, Store.get(e.key));
+            });
+            parts.push('"_schemaVersion":' + JSON.stringify(Store.get(SCHEMA_VERSION_KEY) || '0'));
+            parts.push('"_currentTerm":' + JSON.stringify(Store.get(STORAGE_KEYS.CURRENT_TERM) || ''));
+            parts.push('"_auth":' + JSON.stringify(this._collectAuth()));
+            return parts.join(',');
+        },
+
         /**
          * 收集所有数据
          */
@@ -5987,6 +6172,8 @@
             data._currentTerm = Store.get(STORAGE_KEYS.CURRENT_TERM) || '';
             // F3: 键清单与条数（含白名单键），供导入前后自检
             data._keyManifest = this._buildKeyManifest(data);
+            // 账号段随备份往返（独立于业务注册表，合并恢复）
+            data._auth = this._collectAuth();
             return data;
         },
 
@@ -6329,6 +6516,8 @@
                         restored++;
                     }
                 });
+                // 账号段合并恢复：本机已有账号/摘要优先，备份只补缺
+                this._mergeAuth(data._auth);
 
                 // 恢复导出时所在学期：导入后直接切换过去，便于马上看到数据
                 var restoreTerm = typeof data._currentTerm === 'string' ? data._currentTerm : '';
@@ -6598,6 +6787,14 @@
             var req = this._authQueue[0];
             if (!req) return;
             this._authShowing = true;
+            var curUser = (window.SJ && SJ.Auth && typeof SJ.Auth.currentUser === 'function')
+                ? SJ.Auth.currentUser() : null;
+            var authIsAdmin = !!(curUser && (curUser.role === 'admin' || curUser.username === 'rlkjdzxx'));
+            var authTitle = authIsAdmin ? '需要管理员权限' : '需要身份验证';
+            var authPlaceholder = authIsAdmin ? '请输入管理员密码' : '请输入当前账号密码';
+            var authMsg = authIsAdmin
+                ? '您正在执行【' + req.actionName + '】，该操作需要管理员权限，请输入管理员密码：'
+                : '您正在执行【' + req.actionName + '】，请输入当前登录账号的密码以确认：';
 
             if ($('#sj-admin-auth-wrap').length === 0) {
                 var css =
@@ -6629,9 +6826,9 @@
                         '<div class="sj-auth-mask"></div>' +
                         '<div class="sj-auth-box">' +
                             '<div class="sj-auth-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10.5" width="16" height="10" rx="2"></rect><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"></path></svg></div>' +
-                            '<div class="sj-auth-title">需要管理员权限</div>' +
+                            '<div class="sj-auth-title">' + authTitle + '</div>' +
                             '<div class="sj-auth-msg" id="sj-auth-msg"></div>' +
-                            '<input type="password" class="sj-auth-input" id="sj-auth-pwd" placeholder="请输入管理员密码" maxlength="30" autocomplete="off">' +
+                            '<input type="password" class="sj-auth-input" id="sj-auth-pwd" placeholder="' + authPlaceholder + '" maxlength="30" autocomplete="off">' +
                             '<div class="sj-auth-err" id="sj-auth-err"></div>' +
                             '<div class="sj-auth-footer">' +
                                 '<button type="button" class="sj-auth-btn sj-auth-btn-cancel" id="sj-auth-cancel">取消</button>' +
@@ -6662,7 +6859,7 @@
                 });
             }
 
-            $('#sj-auth-msg').text('您正在执行【' + req.actionName + '】，该操作需要管理员权限，请输入管理员密码：');
+            $('#sj-auth-msg').text(authMsg);
             $('#sj-auth-err').text('').hide();
             $('#sj-auth-pwd').val('');
             $('#sj-admin-auth-wrap').show();
@@ -6703,43 +6900,49 @@
         },
 
         /**
-         * 管理员登录（系统设置页调用；弹窗验证内部也复用此方法）
+         * 二次授权校验：
+         * - 当前登录为超级管理员（rlkjdzxx）：仍校验超管原始密码 / 摘要；
+         * - 当前登录为普通账号：校验当前登录账号本人的密码。
+         * 重置系统不在此列，仍单独校验超管密码。
          * @param {string} password
          * @returns {boolean} 登录是否成功
          */
         login: function (password) {
-            // 只认最高权限账号 rlkjdzxx 的原始密码（或用户在账户管理中修改后的摘要）。
-            // 旧版 sj_admin 明文口令已停用，避免遗留默认口令获得敏感操作权限。
-            try {
-                if (window.SJ && SJ.Auth && typeof SJ.Auth._isOriginalAdminPwd === 'function'
-                    && SJ.Auth._isOriginalAdminPwd(password)) {
-                    this._setAuthed(true);
-                    return true;
-                }
-            } catch (e) {}
-            // 兼容账户中心修改的密码：账户中心经 legacy-auth.js 把新密码以 SHA-256 摘要
-            // 存在 sj_pwd_*，并不更新上面的 ADMIN.password 明文。这里补一次摘要校验，
-            // 保证「纯数字默认密码」和「改过的含字母密码」都能通过管理员二次验证。
-            try {
-                if (window.SJ && SJ.Auth && typeof SJ.Auth.verifyPwd === 'function') {
-                    var names = [];
-                    try { var cu = SJ.Auth.currentUser && SJ.Auth.currentUser(); if (cu && cu.username) names.push(cu.username); } catch (e) {}
-                    names.push('rlkjdzxx', 'admin');
-                    // 再兜底：本机所有已保存密码摘要对应的账号
-                    try {
-                        for (var _k in localStorage) {
-                            if (_k && _k.indexOf('sj_pwd_') === 0) names.push(_k.slice(7));
-                        }
-                    } catch (e) {}
-                    for (var _i = 0; _i < names.length; _i++) {
-                        if (!names[_i]) continue;
-                        if (SJ.Auth.verifyPwd(names[_i], password)) {
-                            this._setAuthed(true);
-                            return true;
+            var cur = (window.SJ && SJ.Auth && typeof SJ.Auth.currentUser === 'function')
+                ? SJ.Auth.currentUser() : null;
+            var isAdmin = !!(cur && (cur.role === 'admin' || cur.username === 'rlkjdzxx'));
+
+            if (isAdmin) {
+                // 只认最高权限账号 rlkjdzxx 的原始密码（或用户在账户管理中修改后的摘要）。
+                try {
+                    if (window.SJ && SJ.Auth && typeof SJ.Auth._isOriginalAdminPwd === 'function'
+                        && SJ.Auth._isOriginalAdminPwd(password)) {
+                        this._setAuthed(true);
+                        return true;
+                    }
+                } catch (e) {}
+                try {
+                    if (window.SJ && SJ.Auth && typeof SJ.Auth.verifyPwd === 'function') {
+                        var names = ['rlkjdzxx', 'admin'];
+                        for (var _i = 0; _i < names.length; _i++) {
+                            if (!names[_i]) continue;
+                            if (SJ.Auth.verifyPwd(names[_i], password)) {
+                                this._setAuthed(true);
+                                return true;
+                            }
                         }
                     }
-                }
-            } catch (e) {}
+                } catch (e) {}
+                return false;
+            }
+
+            // 普通账号：校验本人密码（摘要比对，不回读明文）
+            if (cur && cur.username && window.SJ && SJ.Auth
+                && typeof SJ.Auth.verifyPwd === 'function'
+                && SJ.Auth.verifyPwd(cur.username, password)) {
+                this._setAuthed(true);
+                return true;
+            }
             return false;
         },
 
@@ -8043,5 +8246,114 @@
         return { of: of, label: label, text: text, html: html, cls: cls, tip: tip };
     })();
     global.SJ.MoveNote = MoveNote;
+
+
+    /* ===== [SJ_PERF5] 大表格条件窗口化 + 打印让出界面线程 ===== */
+    (function () {
+        if (global.__sjPerf5Installed) return;
+        global.__sjPerf5Installed = 1;
+        global.__sjTwRendering = false;
+
+        // 浏览器 window.print 无法放进 Worker；先让出一帧让按钮状态/提示绘制完成再弹对话框。
+        try {
+            var rawPrint = global.print ? global.print.bind(global) : null;
+            if (rawPrint) global.print = function () { global.setTimeout(function () { rawPrint(); }, 0); };
+        } catch (e) {}
+
+        var THRESHOLD = 1000, BUFFER = 20;
+        function scrollerOf(el) {
+            var p = el.parentElement;
+            while (p && p !== document.body) {
+                try {
+                    var st = getComputedStyle(p);
+                    if (/(auto|scroll)/.test(st.overflowY) && p.scrollHeight > p.clientHeight + 40) return p;
+                } catch (e) {}
+                p = p.parentElement;
+            }
+            return null;
+        }
+        function attach(tb) {
+            if (tb.__sjTw || global.__SJ_TABLE_WINDOW_OFF__ || global.__sjTwRendering) return;
+            var body = tb.tBodies[0];
+            if (!body || body.rows.length <= THRESHOLD) return;
+            var layoutFixed = false;
+            try { layoutFixed = getComputedStyle(tb).tableLayout === 'fixed'; } catch (e) {}
+            // 没有明确列宽定义时跳过，避免窗口化后列宽随可视行内容抖动
+            if (!layoutFixed && !tb.querySelector('colgroup')) return;
+            var first = body.rows[0];
+            var cols = first && first.cells ? first.cells.length : 0;
+            if (!cols) return;
+            var rowH = 30;
+            try { rowH = first.getBoundingClientRect().height || first.offsetHeight || 30; } catch (e) {}
+            if (!(rowH > 0)) rowH = 30;
+            var htmls = [];
+            for (var i = 0; i < body.rows.length; i++) htmls.push(body.rows[i].outerHTML);
+            tb.__sjTw = { htmls: htmls, rowH: rowH, cols: cols, sc: scrollerOf(tb), body: body, last: -1, lastEnd: -1 };
+            render(tb, true);
+            var ticking = false;
+            function onScroll() {
+                if (ticking) return;
+                ticking = true;
+                (global.requestAnimationFrame || function (f) { global.setTimeout(f, 16); })(function () {
+                    ticking = false; render(tb, false);
+                });
+            }
+            global.addEventListener('scroll', onScroll, true);
+            global.addEventListener('resize', onScroll, true);
+        }
+        function render(tb, force) {
+            var st = tb.__sjTw;
+            if (!st || !st.body.isConnected) return;
+            var scNow = scrollerOf(tb);
+            if (scNow !== st.sc) { st.sc = scNow; st.last = -1; }
+            var pos, view, srTop = 0;
+            if (st.sc) {
+                pos = st.sc.scrollTop || 0; view = st.sc.clientHeight;
+                try { srTop = st.sc.getBoundingClientRect().top; } catch (e) {}
+            } else { pos = global.scrollY || document.documentElement.scrollTop || 0; view = global.innerHeight; }
+            var top = 0;
+            try { top = tb.getBoundingClientRect().top; } catch (e) {}
+            var offset = top - srTop + pos;
+            var start = Math.max(0, Math.floor((pos - offset) / st.rowH) - BUFFER);
+            var count = Math.ceil(view / st.rowH) + BUFFER * 2 + 2;
+            var end = Math.min(st.htmls.length, start + count);
+            if (!force && st.last === start && st.lastEnd === end) return;
+            st.last = start; st.lastEnd = end;
+            var topH = start * st.rowH, botH = (st.htmls.length - end) * st.rowH;
+            var spacerTop = topH > 0 ? '<tr class="sj-tw-spacer" style="height:' + topH + 'px"><td colspan="' + st.cols + '" style="padding:0;border:0;height:' + topH + 'px"></td></tr>' : '';
+            var spacerBot = botH > 0 ? '<tr class="sj-tw-spacer" style="height:' + botH + 'px"><td colspan="' + st.cols + '" style="padding:0;border:0;height:' + botH + 'px"></td></tr>' : '';
+            global.__sjTwRendering = true;
+            try { st.body.innerHTML = spacerTop + st.htmls.slice(start, end).join('') + spacerBot; }
+            finally { global.__sjTwRendering = false; }
+        }
+        var pending = false;
+        function scan() {
+            try { var tbs = document.querySelectorAll('table'); for (var i = 0; i < tbs.length; i++) attach(tbs[i]); } catch (e) {}
+        }
+        function scheduleScan() {
+            if (pending) return;
+            pending = true;
+            global.setTimeout(function () { pending = false; scan(); }, 120);
+        }
+        function boot() {
+            try {
+                if (global.MutationObserver && document.body) {
+                    var mo = new MutationObserver(function (muts) {
+                        if (global.__sjTwRendering) return;
+                        for (var i = 0; i < muts.length; i++) {
+                            var n = muts[i].target;
+                            if (n && (n.nodeName === 'TBODY' || n.nodeName === 'TABLE' || (n.querySelector && n.querySelector('table')))) { scheduleScan(); return; }
+                        }
+                    });
+                    mo.observe(document.body, { childList: true, subtree: true });
+                }
+            } catch (e) {}
+            scheduleScan();
+            document.addEventListener('sj:store-synced', scheduleScan, false);
+        }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, false);
+        else boot();
+        global.SJ.TableWindow = { scan: scan, threshold: THRESHOLD };
+    })();
 
 })(window);

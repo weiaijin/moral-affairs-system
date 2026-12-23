@@ -6,8 +6,21 @@ var https = require('https');
 var http = require('http');
 
 function projectRoot() { return path.resolve(__dirname, '..'); }
+/* 数据路径缓存：同一个页面生命周期内数据目录不会变；照片缩略图、备份读写在热路径上
+   反复调用时必须避免每次都 sendSync 回主进程（同步 IPC 会卡住渲染线程）。
+   主进程若切换了数据中心（设置里改目录），5 秒后自动重新取。 */
+var __dpCache = {}, __dpAt = 0;
+function dataPathsCached(term) {
+    var now = Date.now();
+    if (now - __dpAt > 5000) { __dpCache = {}; __dpAt = now; }
+    var k = (term === undefined || term === null) ? '\u0001' : String(term);
+    if (!Object.prototype.hasOwnProperty.call(__dpCache, k)) {
+        __dpCache[k] = ipcRenderer.sendSync('native:get-data-paths', term);
+    }
+    return __dpCache[k];
+}
 function backupPath() {
-    try { return ipcRenderer.sendSync('native:get-data-paths').backupFile; }
+    try { return dataPathsCached().backupFile; }
     catch (e) { return path.join(projectRoot(), 'backup.json'); }
 }
 function safeProjectPath(relPath) {
@@ -103,14 +116,14 @@ contextBridge.exposeInMainWorld('NativeBridge', {
             if (Object.prototype.hasOwnProperty.call(__thumbCache, key)) return __thumbCache[key];
             var abs = ipcRenderer.sendSync('native:find-photo', kind, name, term);
             var sys = '';
-            try { sys = ipcRenderer.sendSync('native:get-data-paths', term).systemData || ''; } catch (e2) {}
+            try { sys = dataPathsCached(term).systemData || ''; } catch (e2) {}
             var url = (abs && fs.existsSync(abs)) ? thumbLib.thumbDataUrl(abs, size, sys) : '';
             if (url) __thumbCache[key] = url;
             return url;
         } catch (e) { return ''; }
     },
     photoDir: function (term, kind) {
-        try { return ipcRenderer.sendSync('native:get-data-paths', term).termDir; } catch (e) { return ''; }
+        try { return dataPathsCached(term).termDir; } catch (e) { return ''; }
     },
     getBackupPath: backupPath,
     getBackupDir: backupDir,
@@ -151,7 +164,7 @@ contextBridge.exposeInMainWorld('NativeBridge', {
             if (!safe) return '';
             var absDir = String(allowedDir || '');
             var center = '';
-            try { center = String(ipcRenderer.sendSync('native:get-data-paths').dataCenter || ''); } catch (e) {}
+            try { center = String(dataPathsCached().dataCenter || ''); } catch (e) {}
             if (!absDir || !center) return '';
             var abs = path.resolve(absDir);
             var base = path.resolve(center);
@@ -166,7 +179,7 @@ contextBridge.exposeInMainWorld('NativeBridge', {
             return url;
         } catch (e) { return ''; }
     },
-    getDataPaths: function (term) { return ipcRenderer.sendSync('native:get-data-paths', term); },
+    getDataPaths: function (term) { return dataPathsCached(term); },
     ensureTermFolders: function (term) { return ipcRenderer.invoke('native:ensure-term-folders', term); },
     openDataDir: function () { return ipcRenderer.invoke('native:open-data-dir'); },
     showItemInFolder: function (p) { return ipcRenderer.invoke('native:show-item', p); },
@@ -193,6 +206,17 @@ contextBridge.exposeInMainWorld('NativeBridge', {
     appVersion: function () { try { return app.getVersion() || '1.0.0'; } catch (e) { return '1.0.0'; } },
     // 用系统浏览器打开外部链接（更新下载页等）
     openExternal: function (url) { return ipcRenderer.invoke('sys:open-external', url); },
+    // ===== 应用内更新 =====
+    /** 检查 GitHub Release 是否有新版本，返回 { ok, hasUpdate, current, latest, notes, assetUrl, assetName, size } */
+    checkUpdate: function () { return ipcRenderer.invoke('sys:check-update'); },
+    /** 后台下载更新包；进度经 onUpdateProgress 回调推送 { state, percent, received, total, path } */
+    downloadUpdate: function (assetUrl, assetName) { return ipcRenderer.invoke('sys:download-update', assetUrl, assetName); },
+    /** 下载完成后退出当前程序并拉起安装器覆盖安装 */
+    applyUpdate: function () { return ipcRenderer.invoke('sys:apply-update'); },
+    /** 读取当前下载状态（重新打开面板时恢复进度显示） */
+    updateState: function () { return ipcRenderer.invoke('sys:update-state'); },
+    /** 订阅下载进度事件 */
+    onUpdateProgress: function (cb) { ipcRenderer.on('update:progress', function (_e, p) { cb(p); }); },
     // 「设置」菜单里的「系统设置…」：主进程通知渲染进程跳转
     onSysNav: function (cb) { ipcRenderer.on('sys:navigate', function (_e, page) { cb(page); }); },
     // 让窗口底色跟随当前主题，翻页不留白闪
